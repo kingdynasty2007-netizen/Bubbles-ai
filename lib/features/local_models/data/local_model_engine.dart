@@ -352,11 +352,11 @@ bool isImageGenerationRequest(String text, {bool isImageModel = false}) {
   }
 
   final imageNounRequest = RegExp(
-    r'^(please\\s+)?(draw|paint|imagine|generate|create|make|render)\\s+(me\\s+)?(an?\\s+|the\\s+)?(image|picture|photo|wallpaper|illustration|drawing|painting|artwork|logo|poster)\\b',
+    r'^(please\s+)?(draw|paint|imagine|generate|create|make|render)\s+(me\s+)?(an?\s+|the\s+)?(image|picture|photo|wallpaper|illustration|drawing|painting|artwork|logo|poster)\b',
     caseSensitive: false,
   );
   final personalDrawingRequest = RegExp(
-    r'^(please\\s+)?(draw|paint)\\s+me\\s+(an?\\s+|the\\s+)?\\S+',
+    r'^(please\s+)?(draw|paint)\s+me\s+(an?\s+|the\s+)?\S+',
     caseSensitive: false,
   );
   const imagePhrases = [
