@@ -228,8 +228,8 @@ class MainActivity : FlutterActivity() {
     private fun searchContacts(query: String): List<Map<String, String>> {
         val matches = mutableListOf<Map<String, String>>()
         val seenNumbers = mutableSetOf<String>()
-        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
-        val selectionArgs = arrayOf("%$query%")
+        val selection = "LOWER(${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME}) LIKE ?"
+        val selectionArgs = arrayOf("%${query.lowercase(Locale.ROOT)}%")
         val projection = arrayOf(
             ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
             ContactsContract.CommonDataKinds.Phone.NUMBER
