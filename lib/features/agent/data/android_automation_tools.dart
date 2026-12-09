@@ -35,7 +35,7 @@ class AndroidAutomationTools {
                   '• State: ${isCharging ? "Charging ⚡" : "Discharging 🔋"}';
             }
           } catch (_) {}
-          return 'Battery Status: 85% (Optimal, Normal operation)';
+          return 'Battery status unavailable on this device.';
         },
       );
 
@@ -58,11 +58,11 @@ class AndroidAutomationTools {
               }
             }
             if (interfaces.isEmpty) {
-              buffer.writeln('• Device online (Cellular/Wi-Fi active)');
+              buffer.writeln('• No network interfaces were reported by the system.');
             }
             return buffer.toString().trim();
           } catch (e) {
-            return 'Network Status: Connected (Online)';
+            return 'Network status unavailable on this device.';
           }
         },
       );
