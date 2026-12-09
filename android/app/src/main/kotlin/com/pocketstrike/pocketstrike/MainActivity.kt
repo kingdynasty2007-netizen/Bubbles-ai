@@ -1,19 +1,30 @@
 package com.pocketstrike.pocketstrike
 
+import android.Manifest
 import android.content.ContentValues
+import android.content.pm.PackageManager
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
+import android.provider.ContactsContract
 import android.provider.MediaStore
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
 import java.io.File
 import java.io.FileOutputStream
+import java.util.Locale
+import java.util.concurrent.Executors
 
 class MainActivity : FlutterActivity() {
     private val CHANNEL = "com.pocketstrike.app/gallery"
+    private val SYSTEM_CHANNEL = "com.pocketstrike.app/system"
+    private val CONTACTS_PERMISSION_REQUEST = 4102
+    private val contactsExecutor = Executors.newSingleThreadExecutor()
+    private var contactsPermissionResult: MethodChannel.Result? = null
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -126,6 +137,134 @@ class MainActivity : FlutterActivity() {
                     result.notImplemented()
                 }
             }
+        }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYSTEM_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "listApps" -> result.success(listLauncherApps())
+                    "openApp" -> {
+                        val packageName = call.argument<String>("package")
+                        if (packageName.isNullOrBlank()) {
+                            result.error("INVALID_ARGUMENT", "Package name is required", null)
+                        } else {
+                            val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                            if (launchIntent == null) {
+                                result.error("NOT_FOUND", "No launchable app for $packageName", null)
+                            } else {
+                                launchIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                try {
+                                    startActivity(launchIntent)
+                                    result.success(true)
+                                } catch (e: Exception) {
+                                    result.error("NOT_FOUND", e.localizedMessage ?: "Unable to open app", null)
+                                }
+                            }
+                        }
+                    }
+                    "findContacts" -> {
+                        val query = call.argument<String>("query").orEmpty().trim()
+                        if (ContextCompat.checkSelfPermission(
+                                this,
+                                Manifest.permission.READ_CONTACTS
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.error("PERMISSION_DENIED", "Contacts permission has not been granted", null)
+                        } else if (query.isEmpty()) {
+                            result.success(emptyList<Map<String, String>>())
+                        } else {
+                            contactsExecutor.execute {
+                                try {
+                                    val contacts = searchContacts(query)
+                                    runOnUiThread { result.success(contacts) }
+                                } catch (e: Exception) {
+                                    runOnUiThread {
+                                        result.error("CONTACT_LOOKUP_FAILED", e.localizedMessage ?: "Contact lookup failed", null)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    "requestContactsPermission" -> {
+                        if (ContextCompat.checkSelfPermission(
+                                this,
+                                Manifest.permission.READ_CONTACTS
+                            ) == PackageManager.PERMISSION_GRANTED
+                        ) {
+                            result.success(true)
+                        } else if (contactsPermissionResult != null) {
+                            result.error("REQUEST_IN_PROGRESS", "A contacts permission request is already active", null)
+                        } else {
+                            contactsPermissionResult = result
+                            ActivityCompat.requestPermissions(
+                                this,
+                                arrayOf(Manifest.permission.READ_CONTACTS),
+                                CONTACTS_PERMISSION_REQUEST
+                            )
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun listLauncherApps(): List<Map<String, String>> {
+        val launcherIntent = android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(
+            android.content.Intent.CATEGORY_LAUNCHER
+        )
+        return packageManager.queryIntentActivities(launcherIntent, 0)
+            .mapNotNull { resolveInfo ->
+                val packageName = resolveInfo.activityInfo?.packageName ?: return@mapNotNull null
+                if (packageManager.getLaunchIntentForPackage(packageName) == null) return@mapNotNull null
+                mapOf(
+                    "label" to resolveInfo.loadLabel(packageManager).toString(),
+                    "package" to packageName
+                )
+            }
+            .distinctBy { it["package"] }
+            .sortedBy { it["label"]?.lowercase(Locale.ROOT) }
+    }
+
+    private fun searchContacts(query: String): List<Map<String, String>> {
+        val matches = mutableListOf<Map<String, String>>()
+        val seenNumbers = mutableSetOf<String>()
+        val selection = "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} LIKE ?"
+        val selectionArgs = arrayOf("%$query%")
+        val projection = arrayOf(
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        )
+        contentResolver.query(
+            ContactsContract.CommonDataKinds.Phone.CONTENT_URI,
+            projection,
+            selection,
+            selectionArgs,
+            "${ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME} ASC"
+        )?.use { cursor ->
+            val nameIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberIndex = cursor.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
+            while (cursor.moveToNext() && matches.size < 5) {
+                val name = cursor.getString(nameIndex).orEmpty()
+                val number = cursor.getString(numberIndex).orEmpty().trim()
+                if (number.isNotEmpty() && seenNumbers.add(number)) {
+                    matches.add(mapOf("name" to name, "number" to number))
+                }
+            }
+        }
+        return matches
+    }
+
+    override fun onRequestPermissionsResult(
+        requestCode: Int,
+        permissions: Array<out String>,
+        grantResults: IntArray
+    ) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        if (requestCode == CONTACTS_PERMISSION_REQUEST) {
+            val granted = grantResults.isNotEmpty() &&
+                grantResults[0] == PackageManager.PERMISSION_GRANTED
+            contactsPermissionResult?.success(granted)
+            contactsPermissionResult = null
         }
     }
 
