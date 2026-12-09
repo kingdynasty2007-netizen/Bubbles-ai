@@ -342,6 +342,40 @@ class LocalLlamaNativeService {
   }
 }
 
+/// Returns whether [text] explicitly requests image generation.
+bool isImageGenerationRequest(String text, {bool isImageModel = false}) {
+  if (isImageModel) return true;
+
+  final normalized = text.trim().toLowerCase();
+  if (normalized.startsWith('/image') || normalized.startsWith('/img')) {
+    return true;
+  }
+
+  final imageNounRequest = RegExp(
+    r'^(please\\s+)?(draw|paint|imagine|generate|create|make|render)\\s+(me\\s+)?(an?\\s+|the\\s+)?(image|picture|photo|wallpaper|illustration|drawing|painting|artwork|logo|poster)\\b',
+    caseSensitive: false,
+  );
+  final personalDrawingRequest = RegExp(
+    r'^(please\\s+)?(draw|paint)\\s+me\\s+(an?\\s+|the\\s+)?\\S+',
+    caseSensitive: false,
+  );
+  const imagePhrases = [
+    'image of',
+    'picture of',
+    'photo of',
+    'wallpaper of',
+    'artwork of',
+    'generate an image',
+    'generate image',
+    'create an image',
+    'make an image',
+  ];
+
+  return imageNounRequest.hasMatch(normalized) ||
+      personalDrawingRequest.hasMatch(normalized) ||
+      imagePhrases.any(normalized.contains);
+}
+
 /// 100% Offline Local Model Provider for GGUF LLMs and Local Image Generation.
 class LocalAIProvider implements AIProvider {
   LocalAIProvider({this.activeModel});
@@ -380,36 +414,10 @@ class LocalAIProvider implements AIProvider {
         '';
 
     // 1. Image Model or Image Generation Prompt
-    final lower = lastUserMsg.toLowerCase();
-    final isImagePrompt = model?.type == LocalModelType.imageModel ||
-        lower.startsWith('/image') ||
-        lower.startsWith('/img') ||
-        lower.startsWith('image') ||
-        lower.startsWith('photo') ||
-        lower.startsWith('picture') ||
-        lower.startsWith('wallpaper') ||
-        lower.startsWith('generate') ||
-        lower.startsWith('create') ||
-        lower.startsWith('draw') ||
-        lower.startsWith('paint') ||
-        lower.startsWith('imagine') ||
-        lower.startsWith('render') ||
-        lower.contains('generate an image') ||
-        lower.contains('generate image') ||
-        lower.contains('generate a picture') ||
-        lower.contains('generate picture') ||
-        lower.contains('draw an image') ||
-        lower.contains('draw a picture') ||
-        lower.contains('create an image') ||
-        lower.contains('create a picture') ||
-        lower.contains('make an image') ||
-        lower.contains('make a picture') ||
-        lower.contains('image of') ||
-        lower.contains('picture of') ||
-        lower.contains('photo of') ||
-        lower.contains('draw ') ||
-        lower.contains('paint ') ||
-        lower.contains('artwork of');
+    final isImagePrompt = isImageGenerationRequest(
+      lastUserMsg,
+      isImageModel: model?.type == LocalModelType.imageModel,
+    );
 
     if (isImagePrompt) {
       yield* _streamLocalImageGeneration(lastUserMsg, request, model);
