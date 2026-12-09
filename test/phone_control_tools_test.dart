@@ -58,7 +58,7 @@ void main() {
         return true;
       });
 
-      final result = await runTool('open_app', {'name': 'Messenger'});
+      final result = await runTool('open_app', {'name': 'Mess'});
 
       expect(result, contains('More than one app matches'));
       expect(result, contains('Messenger Lite'));
