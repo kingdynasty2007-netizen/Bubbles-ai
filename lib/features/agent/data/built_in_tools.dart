@@ -2,7 +2,8 @@ import 'dart:math' as math;
 
 import '../domain/agent_tool.dart';
 import 'android_automation_tools.dart';
-import 'device_tools.dart';\nimport 'phone_control_tools.dart';
+import 'device_tools.dart';
+import 'phone_control_tools.dart';
 import 'document_tools.dart';
 import 'extra_agent_tools.dart';
 import 'storage_tools.dart';
@@ -14,7 +15,8 @@ class BuiltInTools {
   static List<AgentTool> all({List<String> allowedRoots = const []}) => [
         currentTime(),
         calculator(),
-        ...DeviceAgentTools.all(),\n        ...PhoneControlTools.all(),
+        ...DeviceAgentTools.all(),
+        ...PhoneControlTools.all(),
         ...AndroidAutomationTools.all(),
         ...DocumentAgentTools.all(),
         ...StorageAgentTools.tools(allowedRoots: allowedRoots),
