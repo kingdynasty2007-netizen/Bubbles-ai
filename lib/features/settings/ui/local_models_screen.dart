@@ -694,7 +694,7 @@ class _LocalModelsScreenState extends ConsumerState<LocalModelsScreen> {
             ],
 
             // Download Button (When not yet downloaded on storage)
-            if (!isDownloaded && !isDownloading) ...[
+            if (!isDownloaded && !isDownloading && !hasFileProblem) ...[
               SizedBox(
                 width: double.infinity,
                 height: 36,
