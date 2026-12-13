@@ -45,6 +45,7 @@ class AgentEngine {
     final messages = List<ChatMessage>.from(history);
     final approved = Set<String>.from(sessionApproved);
     var cancelled = false;
+    var completedSteps = 0;
 
     for (var step = 0; step < maxSteps; step++) {
       if (cancelToken?.isCancelled ?? false) {
@@ -52,6 +53,7 @@ class AgentEngine {
         break;
       }
 
+      completedSteps = step + 1;
       final stepStopwatch = Stopwatch()..start();
       var modelElapsedMs = 0;
       var toolElapsedMs = 0;
@@ -120,6 +122,8 @@ class AgentEngine {
       // No tool calls → final answer.
       if (toolCalls.isEmpty) {
         yield AgentAssistantMessageEvent(assistantMessage);
+        stepStopwatch.stop();
+        debugPrint('[agent] step ${step + 1} model=${modelElapsedMs}ms tool=<none> 0ms total=${stepStopwatch.elapsedMilliseconds}ms');
         break;
       }
 
@@ -186,10 +190,13 @@ class AgentEngine {
           try {
             final args = _decodeArgs(call.argumentsJson);
             final toolStopwatch = Stopwatch()..start();
-            observation = await tool.run(args);
-            toolStopwatch.stop();
-            toolElapsedMs += toolStopwatch.elapsedMilliseconds;
-            stepToolNames.add(tool.name);
+            try {
+              observation = await tool.run(args);
+            } finally {
+              toolStopwatch.stop();
+              toolElapsedMs += toolStopwatch.elapsedMilliseconds;
+              stepToolNames.add(tool.name);
+            }
           } catch (e) {
             observation = 'Error running ${tool.name}: $e';
             isError = true;
@@ -244,7 +251,7 @@ class AgentEngine {
     }
 
     runStopwatch.stop();
-    debugPrint('[agent] run finished steps=${messages.where((m) => m.role == MessageRole.assistant).length} total=${runStopwatch.elapsedMilliseconds}ms');
+    debugPrint('[agent] run finished steps=${completedSteps} total=${runStopwatch.elapsedMilliseconds}ms');
     yield AgentRunFinishedEvent(cancelled);
   }
 
