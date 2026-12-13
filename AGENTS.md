@@ -23,7 +23,7 @@ Method channels: "com.pocketstrike.app/gallery" (existing, do not modify) and "c
 - Keep text sent to the model short.
 
 ## Checks before reporting done
-Run `flutter analyze` and `flutter test`. CI (.github/workflows/android-apk.yml) runs build-apk and checks jobs on pushes to feat/* branches. Report the CI result. If something fails, quote the first real error verbatim with about 30 lines of log. Do not report success unless you saw it pass.
+Run `flutter analyze` and `flutter test`. CI runs on pushes to feat/**, fix/**, chore/**, and perf/** branches. Report the CI result. If something fails, quote the first real error verbatim with about 30 lines of log. Do not report success unless you saw it pass.
 
 ## Commits and reports
 Short imperative commit messages. Final report must list: files changed, full diff, analyze result, test result, CI run link and result, commit hash.
