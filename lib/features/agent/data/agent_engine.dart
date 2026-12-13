@@ -251,7 +251,7 @@ class AgentEngine {
     }
 
     runStopwatch.stop();
-    debugPrint('[agent] run finished steps=${completedSteps} total=${runStopwatch.elapsedMilliseconds}ms');
+    debugPrint('[agent] run finished steps=$completedSteps total=${runStopwatch.elapsedMilliseconds}ms');
     yield AgentRunFinishedEvent(cancelled);
   }
 
