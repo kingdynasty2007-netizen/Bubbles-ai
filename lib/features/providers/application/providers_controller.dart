@@ -169,15 +169,20 @@ class ProviderActions {
     if (makeDefault || all.length == 1) {
       await _dao.setDefault(configId);
     }
+    _ref.invalidate(activeProviderConfigProvider);
     return configId;
   }
 
   Future<void> deleteProvider(String configId) async {
     await _ref.read(secureKeyStoreProvider).deleteProviderKey(configId);
     await _dao.deleteById(configId);
+    _ref.invalidate(activeProviderConfigProvider);
   }
 
-  Future<void> setDefault(String configId) => _dao.setDefault(configId);
+  Future<void> setDefault(String configId) async {
+    await _dao.setDefault(configId);
+    _ref.invalidate(activeProviderConfigProvider);
+  }
 
   /// Returns null on success, an error message on failure.
   Future<String?> testConnection(AIProvider provider) async {
