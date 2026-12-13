@@ -785,14 +785,14 @@ class ChatController extends StateNotifier<ChatState> {
           'You have full capabilities to generate images using the "generate_image" tool. When the user asks you to generate, create, draw, paint, design, or render an image, artwork, illustration, photo, or wallpaper, ALWAYS call the "generate_image" tool with a detailed, creative visual prompt and "1:1" aspect ratio unless specified otherwise.';
       systemPrompt = systemPrompt.isEmpty
           ? agentCapabilityInstruction
-          : '$systemPrompt\\n\\n$agentCapabilityInstruction';
-      systemPrompt = '$systemPrompt\\n\\n$agentImageInstruction';
+          : '$systemPrompt\n\n$agentCapabilityInstruction';
+      systemPrompt = '$systemPrompt\n\n$agentImageInstruction';
     } else if (!state.localMode) {
       const noToolsInstruction =
           'You have no tools in this mode. You cannot access the device, battery, contacts, apps, files, or clipboard. If the user asks for something that needs device access, say it needs Agent mode. Never offer to request permissions.';
       systemPrompt = systemPrompt.isEmpty
           ? noToolsInstruction
-          : '$systemPrompt\\n\\n$noToolsInstruction';
+          : '$systemPrompt\n\n$noToolsInstruction';
     }
 
     if (systemPrompt.isNotEmpty) {
