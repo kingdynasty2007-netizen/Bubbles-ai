@@ -30,4 +30,3 @@ Short imperative commit messages. Final report must list: files changed, full di
 
 ## Stop-and-ask
 If a problem is outside the task scope, or the task seems to require an architectural decision, stop and report instead of proceeding.
-END
