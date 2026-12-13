@@ -3,7 +3,10 @@ name: Android debug APK
 on:
   push:
     branches:
-      - feat/native-bridge
+      - 'feat/**'
+      - 'fix/**'
+      - 'chore/**'
+      - 'perf/**'
   pull_request:
     branches:
       - main
