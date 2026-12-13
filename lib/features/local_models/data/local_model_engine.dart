@@ -458,13 +458,13 @@ class LocalAIProvider implements AIProvider {
       };
       yield TextDeltaEvent(
         status == ModelFileStatus.missing
-            ? '⚠️ **No Offline Model Downloaded on Storage**\\n\\n'
-                'You have selected **${model.name}**, but its model weights are not downloaded on device storage yet.\\n\\n'
-                '### 🚀 Quick Start (1-Tap Download):\\n'
-                '1. Go to **Settings > Local & Offline Models**.\\n'
-                '2. Tap **"⬇ Download Model"** on **${model.name}**.\\n'
+            ? '⚠️ **No Offline Model Downloaded on Storage**\n\n'
+                'You have selected **${model.name}**, but its model weights are not downloaded on device storage yet.\n\n'
+                '### 🚀 Quick Start (1-Tap Download):\n'
+                '1. Go to **Settings > Local & Offline Models**.\n'
+                '2. Tap **"⬇ Download Model"** on **${model.name}**.\n'
                 '3. Once downloaded, tap **"Load into RAM"** and start chatting 100% offline!'
-            : '⚠️ **Local model file problem**\\n\\n$reason',
+            : '⚠️ **Local model file problem**\n\n$reason',
       );
       yield const StreamDoneEvent();
       return;
