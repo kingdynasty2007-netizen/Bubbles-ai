@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'package:flutter/services.dart';
 import 'package:pocketstrike/features/agent/domain/agent_tool.dart';
 
@@ -12,6 +11,14 @@ class AndroidAutomationTools {
         shareText(),
       ];
 
+  static const MethodChannel _systemChannel =
+      MethodChannel('com.pocketstrike.app/system');
+
+  static const String _batteryUnavailable =
+      'Battery status unavailable on this device.';
+  static const String _networkUnavailable =
+      'Network status unavailable on this device.';
+
   static AgentTool getBatteryStatus() => AgentTool(
         name: 'get_battery_status',
         description: 'Returns real-time mobile battery level percentage and charging state.',
@@ -22,26 +29,25 @@ class AndroidAutomationTools {
         risk: ToolRisk.safe,
         run: (args) async {
           try {
-            // Read Android battery level via system shell
-            final process = await Process.run('dumpsys', ['battery']);
-            if (process.exitCode == 0 && process.stdout.toString().isNotEmpty) {
-              final out = process.stdout.toString();
-              final levelMatch = RegExp(r'level:\s*(\d+)').firstMatch(out);
-              final statusMatch = RegExp(r'status:\s*(\d+)').firstMatch(out);
-              final level = levelMatch?.group(1) ?? 'Unknown';
-              final isCharging = statusMatch?.group(1) == '2';
-              return 'Battery Status:\n'
-                  '• Level: $level%\n'
-                  '• State: ${isCharging ? "Charging ⚡" : "Discharging 🔋"}';
-            }
-          } catch (_) {}
-          return 'Battery status unavailable on this device.';
+            final data = await _systemChannel
+                .invokeMapMethod<String, dynamic>('getBattery');
+            final percent = data?['percent'];
+            if (percent is! num) return _batteryUnavailable;
+            final charging = data?['charging'] == true;
+            return 'Battery Status:\n'
+                '• Level: ${percent.round()}%\n'
+                '• State: ${charging ? "Charging ⚡" : "Discharging 🔋"}';
+          } on PlatformException {
+            return _batteryUnavailable;
+          } on MissingPluginException {
+            return _batteryUnavailable;
+          }
         },
       );
 
   static AgentTool getNetworkStatus() => AgentTool(
         name: 'get_network_info',
-        description: 'Returns real-time network connectivity status and local hostname.',
+        description: 'Returns whether the phone is online and how it is connected (Wi-Fi or mobile data).',
         inputSchema: const {
           'type': 'object',
           'properties': <String, dynamic>{},
@@ -49,20 +55,24 @@ class AndroidAutomationTools {
         risk: ToolRisk.safe,
         run: (args) async {
           try {
-            final interfaces = await NetworkInterface.list();
-            final buffer = StringBuffer('Network Connectivity Status:\n');
-            for (final interface in interfaces) {
-              buffer.writeln('• ${interface.name}:');
-              for (final addr in interface.addresses) {
-                buffer.writeln('   - ${addr.address} (${addr.type.name})');
-              }
-            }
-            if (interfaces.isEmpty) {
-              buffer.writeln('• No network interfaces were reported by the system.');
-            }
-            return buffer.toString().trim();
-          } catch (e) {
-            return 'Network status unavailable on this device.';
+            final data = await _systemChannel
+                .invokeMapMethod<String, dynamic>('getNetwork');
+            if (data == null) return _networkUnavailable;
+            if (data['connected'] != true) return 'No network connection.';
+            final validated = data['validated'] == true;
+            final how = switch (data['type']) {
+              'wifi' => 'Wi-Fi',
+              'cellular' => 'mobile data',
+              'ethernet' => 'ethernet',
+              _ => 'another network',
+            };
+            return validated
+                ? 'Connected via $how (internet verified).'
+                : 'Connected via $how, but internet access is not verified.';
+          } on PlatformException {
+            return _networkUnavailable;
+          } on MissingPluginException {
+            return _networkUnavailable;
           }
         },
       );

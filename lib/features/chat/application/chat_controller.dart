@@ -2,11 +2,13 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' hide Column;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pocketstrike/app/theme/theme_controller.dart';
 import 'package:pocketstrike/core/db/app_database.dart';
 import 'package:pocketstrike/core/models/chat_models.dart';
+import 'package:pocketstrike/core/storage/prefs_provider.dart';
 import 'package:pocketstrike/features/agent/data/agent_engine.dart';
+import 'package:pocketstrike/features/agent/data/command_router.dart';
 import 'package:pocketstrike/features/agent/data/hermes_memory_store.dart';
 import 'package:pocketstrike/features/agent/domain/agent_event.dart';
 import 'package:pocketstrike/features/agent/domain/agent_tool.dart';
@@ -264,13 +266,20 @@ class ChatController extends StateNotifier<ChatState> {
 
     try {
       if (state.agentMode) {
-        await _runAgent(
-          conversationId: conversationId,
-          provider: provider,
-          model: model,
-          params: params,
-          history: history,
-        );
+        // Simple commands ("open WhatsApp", "battery", "timer 5 minutes")
+        // run directly, with no model call.
+        final handled = attachments.isEmpty && !isExplicitImage
+            ? await _tryRouteCommand(conversationId, trimmed)
+            : false;
+        if (!handled) {
+          await _runAgent(
+            conversationId: conversationId,
+            provider: provider,
+            model: model,
+            params: params,
+            history: history,
+          );
+        }
       } else {
         await _runPlainChat(
           conversationId: conversationId,
@@ -713,10 +722,56 @@ class ChatController extends StateNotifier<ChatState> {
         .forcedMcpConfirmations(conversationId);
   }
 
+  /// The user's chosen confirmation level (Settings > Storage & Permissions).
+  /// Defaults to asking before risky actions.
   ConfirmationPolicy get _policy {
-    return ref.read(themeModeProvider).isDark
-        ? ConfirmationPolicy.destructiveOnly
-        : ConfirmationPolicy.autonomous;
+    return ConfirmationPolicyX.fromId(
+      ref.read(sharedPreferencesProvider).getString('confirm_policy'),
+    );
+  }
+
+  /// Runs a simple, unambiguous command directly, without a model call.
+  /// Returns true when the command was fully handled.
+  Future<bool> _tryRouteCommand(String conversationId, String text) async {
+    final routed = CommandRouter.route(text);
+    if (routed == null) return false;
+
+    final tools = await _availableTools(conversationId);
+    AgentTool? tool;
+    for (final candidate in tools) {
+      if (candidate.name == routed.tool) {
+        tool = candidate;
+        break;
+      }
+    }
+    // Only plain, safe tools are routed. Anything else goes through the agent
+    // loop and its confirmation cards.
+    if (tool == null || tool.risk != ToolRisk.safe) return false;
+
+    final watch = Stopwatch()..start();
+    String output;
+    try {
+      output = await tool.run(routed.args);
+    } catch (e) {
+      output = 'Could not run ${routed.tool}: $e';
+    }
+    // "open X" is final only when exactly one app matched. Otherwise the
+    // model handles the ambiguity.
+    if (routed.tool == 'open_app' && !output.startsWith('Opened ')) {
+      return false;
+    }
+    debugPrint(
+        '[router] matched ${routed.tool} in ${watch.elapsedMilliseconds}ms');
+    await _persistMessage(
+      conversationId,
+      ChatMessage(
+        id: _uuid.v4(),
+        role: MessageRole.assistant,
+        content: output,
+        createdAt: DateTime.now(),
+      ),
+    );
+    return true;
   }
 
   Future<List<ChatMessage>> _buildHistory(
