@@ -2,11 +2,14 @@ import 'dart:convert';
 
 import 'package:dio/dio.dart';
 import 'package:drift/drift.dart' hide Column;
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:pocketstrike/app/theme/theme_controller.dart';
 import 'package:pocketstrike/core/db/app_database.dart';
 import 'package:pocketstrike/core/models/chat_models.dart';
+import 'package:pocketstrike/core/storage/prefs_provider.dart';
 import 'package:pocketstrike/features/agent/data/agent_engine.dart';
+import 'package:pocketstrike/features/agent/data/claim_guard.dart';
+import 'package:pocketstrike/features/agent/data/command_router.dart';
 import 'package:pocketstrike/features/agent/data/hermes_memory_store.dart';
 import 'package:pocketstrike/features/agent/domain/agent_event.dart';
 import 'package:pocketstrike/features/agent/domain/agent_tool.dart';
@@ -264,13 +267,20 @@ class ChatController extends StateNotifier<ChatState> {
 
     try {
       if (state.agentMode) {
-        await _runAgent(
-          conversationId: conversationId,
-          provider: provider,
-          model: model,
-          params: params,
-          history: history,
-        );
+        // Simple commands ("open WhatsApp", "battery", "timer 5 minutes")
+        // run directly, with no model call.
+        final handled = attachments.isEmpty && !isExplicitImage
+            ? await _tryRouteCommand(conversationId, trimmed)
+            : false;
+        if (!handled) {
+          await _runAgent(
+            conversationId: conversationId,
+            provider: provider,
+            model: model,
+            params: params,
+            history: history,
+          );
+        }
       } else {
         await _runPlainChat(
           conversationId: conversationId,
@@ -433,7 +443,11 @@ class ChatController extends StateNotifier<ChatState> {
         ChatMessage(
           id: msgId,
           role: MessageRole.assistant,
-          content: buffer.toString(),
+          // Plain chat and Local mode have no tools, so any claim that an
+          // action was carried out is false. Image replies are exempt.
+          content: buffer.toString().contains('![')
+              ? buffer.toString()
+              : ClaimGuard.guard(buffer.toString(), const []),
           tokensPerSecond: finalTps,
           tokenCount: tokenCount > 0 ? tokenCount : null,
           createdAt: DateTime.now(),
@@ -583,14 +597,24 @@ class ChatController extends StateNotifier<ChatState> {
         ? (tokenCount / totalElapsedSec)
         : (lastTps ?? state.tokensPerSecond);
 
+    // What actually happened comes from the tool results, never from the
+    // model's own claims.
+    final outcomes = <ToolOutcome>[
+      for (final step in steps)
+        if (step.type == 'observation')
+          ToolOutcome.fromResult(
+            step.toolName ?? 'tool',
+            step.result ?? '',
+            isError: step.isError,
+          ),
+    ];
     final finalText = buffer.toString().trim();
     String contentToPersist = finalText.isNotEmpty
         ? finalText
         : (finalAssistant != null && finalAssistant.content.trim().isNotEmpty
             ? finalAssistant.content.trim()
-            : (steps.isNotEmpty
-                ? '✅ Finished executing ${steps.where((s) => s.type == 'observation').length} actions.'
-                : 'Task completed.'));
+            : ClaimGuard.summary(outcomes));
+    contentToPersist = ClaimGuard.guard(contentToPersist, outcomes);
 
     // If the agent generated images, format cleanly with a single verified image card and heading
     final imageGenSteps = steps
@@ -636,7 +660,8 @@ class ChatController extends StateNotifier<ChatState> {
           textLower.startsWith('here\'s your image') ||
           textLower.startsWith('image generated') ||
           textLower.startsWith('task completed') ||
-          textLower.startsWith('✅ finished executing');
+          textLower.startsWith('✅ finished executing') ||
+          textLower.startsWith('✅ ran ');
 
       if (isGeneric && verifiedImageTags.isNotEmpty) {
         contentToPersist = 'Here is your image:\n\n${verifiedImageTags.join('\n\n')}';
@@ -713,10 +738,56 @@ class ChatController extends StateNotifier<ChatState> {
         .forcedMcpConfirmations(conversationId);
   }
 
+  /// The user's chosen confirmation level (Settings > Storage & Permissions).
+  /// Defaults to asking before risky actions.
   ConfirmationPolicy get _policy {
-    return ref.read(themeModeProvider).isDark
-        ? ConfirmationPolicy.destructiveOnly
-        : ConfirmationPolicy.autonomous;
+    return ConfirmationPolicyX.fromId(
+      ref.read(sharedPreferencesProvider).getString('confirm_policy'),
+    );
+  }
+
+  /// Runs a simple, unambiguous command directly, without a model call.
+  /// Returns true when the command was fully handled.
+  Future<bool> _tryRouteCommand(String conversationId, String text) async {
+    final routed = CommandRouter.route(text);
+    if (routed == null) return false;
+
+    final tools = await _availableTools(conversationId);
+    AgentTool? tool;
+    for (final candidate in tools) {
+      if (candidate.name == routed.tool) {
+        tool = candidate;
+        break;
+      }
+    }
+    // Only plain, safe tools are routed. Anything else goes through the agent
+    // loop and its confirmation cards.
+    if (tool == null || tool.risk != ToolRisk.safe) return false;
+
+    final watch = Stopwatch()..start();
+    String output;
+    try {
+      output = await tool.run(routed.args);
+    } catch (e) {
+      output = 'Could not run ${routed.tool}: $e';
+    }
+    // "open X" is final only when exactly one app matched. Otherwise the
+    // model handles the ambiguity.
+    if (routed.tool == 'open_app' && !output.startsWith('Opened ')) {
+      return false;
+    }
+    debugPrint(
+        '[router] matched ${routed.tool} in ${watch.elapsedMilliseconds}ms');
+    await _persistMessage(
+      conversationId,
+      ChatMessage(
+        id: _uuid.v4(),
+        role: MessageRole.assistant,
+        content: output,
+        createdAt: DateTime.now(),
+      ),
+    );
+    return true;
   }
 
   Future<List<ChatMessage>> _buildHistory(
