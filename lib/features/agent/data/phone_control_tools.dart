@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:pocketstrike/features/agent/domain/agent_tool.dart';
 
@@ -7,6 +8,60 @@ class PhoneControlTools {
 
   static const MethodChannel _channel =
       MethodChannel('com.pocketstrike.app/system');
+
+  static List<dynamic>? _cachedApps;
+  static DateTime? _cachedAppsAt;
+
+  @visibleForTesting
+  static void clearAppCacheForTesting() {
+    _cachedApps = null;
+    _cachedAppsAt = null;
+  }
+
+  static Future<List<dynamic>> _installedApps({bool refresh = false}) async {
+    final cached = _cachedApps;
+    final cachedAt = _cachedAppsAt;
+    if (!refresh &&
+        cached != null &&
+        cachedAt != null &&
+        DateTime.now().difference(cachedAt) < const Duration(minutes: 5)) {
+      return cached;
+    }
+    final apps =
+        await _channel.invokeListMethod<dynamic>('listApps') ?? const [];
+    _cachedApps = apps;
+    _cachedAppsAt = DateTime.now();
+    return apps;
+  }
+
+  static List<Map<String, String>> _appEntries(List<dynamic> apps) => apps
+      .whereType<Map>()
+      .map((app) => {
+            'label': app['label']?.toString() ?? '',
+            'package': app['package']?.toString() ?? '',
+          })
+      .where((app) => app['label']!.isNotEmpty && app['package']!.isNotEmpty)
+      .toList();
+
+  static List<Map<String, String>> _matchingApps(
+    List<Map<String, String>> entries,
+    String needle,
+  ) {
+    var matches = entries
+        .where((app) => app['label']!.toLowerCase() == needle)
+        .toList();
+    if (matches.isEmpty) {
+      matches = entries
+          .where((app) => app['label']!.toLowerCase().startsWith(needle))
+          .toList();
+    }
+    if (matches.isEmpty) {
+      matches = entries
+          .where((app) => app['label']!.toLowerCase().contains(needle))
+          .toList();
+    }
+    return matches;
+  }
 
   static List<AgentTool> all() => [
         listApps(),
@@ -24,8 +79,7 @@ class PhoneControlTools {
         risk: ToolRisk.safe,
         run: (args) async {
           try {
-            final apps = await _channel.invokeListMethod<dynamic>('listApps') ??
-                const [];
+            final apps = await _installedApps();
             if (apps.isEmpty) return 'No launchable apps were found.';
             final labels = apps
                 .whereType<Map>()
@@ -61,30 +115,12 @@ class PhoneControlTools {
           final requestedName = args['name']?.toString().trim() ?? '';
           if (requestedName.isEmpty) return 'Please provide an app name.';
           try {
-            final apps = await _channel.invokeListMethod<dynamic>('listApps') ??
-                const [];
-            final entries = apps
-                .whereType<Map>()
-                .map((app) => {
-                      'label': app['label']?.toString() ?? '',
-                      'package': app['package']?.toString() ?? '',
-                    })
-                .where((app) =>
-                    app['label']!.isNotEmpty && app['package']!.isNotEmpty)
-                .toList();
+            var entries = _appEntries(await _installedApps());
             final needle = requestedName.toLowerCase();
-            var matches = entries
-                .where((app) => app['label']!.toLowerCase() == needle)
-                .toList();
+            var matches = _matchingApps(entries, needle);
             if (matches.isEmpty) {
-              matches = entries
-                  .where((app) => app['label']!.toLowerCase().startsWith(needle))
-                  .toList();
-            }
-            if (matches.isEmpty) {
-              matches = entries
-                  .where((app) => app['label']!.toLowerCase().contains(needle))
-                  .toList();
+              entries = _appEntries(await _installedApps(refresh: true));
+              matches = _matchingApps(entries, needle);
             }
             if (matches.isEmpty) {
               return 'No installed app named "$requestedName" was found.';

@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'package:flutter/foundation.dart';
+
 import 'package:dio/dio.dart' show CancelToken;
 import 'package:uuid/uuid.dart';
 
@@ -39,9 +41,11 @@ class AgentEngine {
     Set<String> forceConfirm = const {},
     CancelToken? cancelToken,
   }) async* {
+    final runStopwatch = Stopwatch()..start();
     final messages = List<ChatMessage>.from(history);
     final approved = Set<String>.from(sessionApproved);
     var cancelled = false;
+    var completedSteps = 0;
 
     for (var step = 0; step < maxSteps; step++) {
       if (cancelToken?.isCancelled ?? false) {
@@ -49,6 +53,11 @@ class AgentEngine {
         break;
       }
 
+      completedSteps = step + 1;
+      final stepStopwatch = Stopwatch()..start();
+      var modelElapsedMs = 0;
+      var toolElapsedMs = 0;
+      final stepToolNames = <String>[];
       yield AgentStatusEvent(
         step == 0 ? 'Thinking…' : 'Thinking (step ${step + 1})…',
       );
@@ -57,6 +66,7 @@ class AgentEngine {
       final toolCalls = <ToolCallInfo>[];
       String? streamError;
 
+      final modelStopwatch = Stopwatch()..start();
       await for (final event in provider.streamMessage(ChatRequest(
         messages: messages,
         model: model,
@@ -85,10 +95,18 @@ class AgentEngine {
         }
       }
 
-      if (cancelled) break;
+      modelStopwatch.stop();
+      modelElapsedMs = modelStopwatch.elapsedMilliseconds;
+      if (cancelled) {
+        stepStopwatch.stop();
+        debugPrint('[agent] step ${step + 1} model=${modelElapsedMs}ms tool=<none> 0ms total=${stepStopwatch.elapsedMilliseconds}ms');
+        break;
+      }
 
       if (streamError != null) {
         yield AgentRunErrorEvent(streamError);
+        stepStopwatch.stop();
+        debugPrint('[agent] step ${step + 1} model=${modelElapsedMs}ms tool=<none> 0ms total=${stepStopwatch.elapsedMilliseconds}ms');
         break;
       }
 
@@ -104,6 +122,8 @@ class AgentEngine {
       // No tool calls → final answer.
       if (toolCalls.isEmpty) {
         yield AgentAssistantMessageEvent(assistantMessage);
+        stepStopwatch.stop();
+        debugPrint('[agent] step ${step + 1} model=${modelElapsedMs}ms tool=<none> 0ms total=${stepStopwatch.elapsedMilliseconds}ms');
         break;
       }
 
@@ -169,7 +189,14 @@ class AgentEngine {
           // --- Execute ---
           try {
             final args = _decodeArgs(call.argumentsJson);
-            observation = await tool.run(args);
+            final toolStopwatch = Stopwatch()..start();
+            try {
+              observation = await tool.run(args);
+            } finally {
+              toolStopwatch.stop();
+              toolElapsedMs += toolStopwatch.elapsedMilliseconds;
+              stepToolNames.add(tool.name);
+            }
           } catch (e) {
             observation = 'Error running ${tool.name}: $e';
             isError = true;
@@ -187,6 +214,9 @@ class AgentEngine {
         ));
       }
 
+      stepStopwatch.stop();
+      final toolLabel = stepToolNames.isEmpty ? '<none>' : stepToolNames.join('+');
+      debugPrint('[agent] step ${step + 1} model=${modelElapsedMs}ms tool=$toolLabel ${toolElapsedMs}ms total=${stepStopwatch.elapsedMilliseconds}ms');
       if (cancelled) break;
     }
 
@@ -220,6 +250,8 @@ class AgentEngine {
       } catch (_) {}
     }
 
+    runStopwatch.stop();
+    debugPrint('[agent] run finished steps=$completedSteps total=${runStopwatch.elapsedMilliseconds}ms');
     yield AgentRunFinishedEvent(cancelled);
   }
 

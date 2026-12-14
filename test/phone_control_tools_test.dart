@@ -17,6 +17,10 @@ void main() {
         .setMockMethodCallHandler(channel, handler);
   }
 
+  setUp(() {
+    PhoneControlTools.clearAppCacheForTesting();
+  });
+
   tearDown(() {
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
         .setMockMethodCallHandler(channel, null);
@@ -74,6 +78,41 @@ void main() {
       final result = await runTool('open_app', {'name': 'AnAppThatIsNotInstalled'});
 
       expect(result, contains('No installed app named'));
+    });
+
+    test('reuses the installed-app cache across open calls', () async {
+      var listCalls = 0;
+      mockChannel((call) async {
+        if (call.method == 'listApps') {
+          listCalls++;
+          return [
+            {'label': 'WhatsApp', 'package': 'com.whatsapp'},
+          ];
+        }
+        if (call.method == 'openApp') return true;
+        return null;
+      });
+
+      expect(await runTool('open_app', {'name': 'WhatsApp'}), 'Opened WhatsApp.');
+      expect(await runTool('open_app', {'name': 'WhatsApp'}), 'Opened WhatsApp.');
+      expect(listCalls, 1);
+    });
+
+    test('refreshes installed apps exactly once after an unmatched name', () async {
+      var listCalls = 0;
+      mockChannel((call) async {
+        if (call.method == 'listApps') {
+          listCalls++;
+          return [];
+        }
+        return null;
+      });
+
+      final result =
+          await runTool('open_app', {'name': 'AnAppThatIsNotInstalled'});
+
+      expect(result, contains('No installed app named'));
+      expect(listCalls, 2);
     });
 
     test('requests contacts permission once and retries after it is granted',
