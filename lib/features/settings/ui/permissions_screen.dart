@@ -55,6 +55,18 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
       'settings',
     ),
     _PermissionRow(
+      'accessibilityService',
+      'Accessibility service',
+      'Lets the agent read the screen and tap, type and scroll in other '
+          'apps when you ask it to. Password fields are never read. Turn it '
+          'on under Accessibility > PocketStrike. If the switch is greyed out '
+          '(Android 13 or newer), open App info, tap the menu (three dots) '
+          'and choose Allow restricted settings, then try again. Some phones '
+          'switch it off to save battery, so also turn on Run in background '
+          'below.',
+      'accessibility',
+    ),
+    _PermissionRow(
       'batteryOptimizationExempt',
       'Run in background',
       'Stops Android from stopping long tasks and the Telegram relay.',
@@ -117,6 +129,9 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
         case 'battery':
           await _channel
               .invokeMethod<Object?>('openSettingsPage', {'page': 'battery'});
+        case 'accessibility':
+          await _channel.invokeMethod<Object?>(
+              'openSettingsPage', {'page': 'accessibility'});
         default:
           await _channel.invokeMethod<Object?>('openAppSettings');
       }
@@ -184,7 +199,8 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
                   'When off, the agent cannot open apps, read the battery or '
                   'network, look up contacts, set alarms or timers, change the '
                   'volume or flashlight, or open the dialer, messages, '
-                  'calendar, links or settings pages.',
+                  'calendar, links or settings pages, or read and control the '
+                  'screen of other apps.',
                   style: TextStyle(color: tokens.textSecondary),
                 ),
               ],

@@ -37,6 +37,8 @@ import kotlin.math.roundToInt
  */
 class SystemBridge(private val activity: Activity) {
 
+    private val a11y = AccessibilityBridge(activity)
+
     fun handle(call: MethodCall, result: MethodChannel.Result): Boolean {
         when (call.method) {
             "getBattery" -> getBattery(result)
@@ -53,7 +55,7 @@ class SystemBridge(private val activity: Activity) {
             "openSettingsPage" -> openSettingsPage(call, result)
             "permissionStatus" -> permissionStatus(result)
             "openAppSettings" -> openAppSettings(result)
-            else -> return false
+            else -> return a11y.handle(call, result)
         }
         return true
     }
@@ -314,6 +316,8 @@ class SystemBridge(private val activity: Activity) {
             } else "not_required"
         status["batteryOptimizationExempt"] =
             if (pm.isIgnoringBatteryOptimizations(activity.packageName)) "granted" else "denied"
+        status["accessibilityService"] =
+            if (PocketStrikeAccessibilityService.instance != null) "granted" else "denied"
         result.success(status)
     }
 }

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="accessibility_service_label">PocketStrike</string>
+    <string name="accessibility_service_description">Used only when you ask the PocketStrike agent to control your phone. It reads what is on screen and can tap, type, scroll and press back, home or recents. Password fields are never read.</string>
+</resources>

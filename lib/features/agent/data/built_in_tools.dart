@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import '../../../core/phone_control_gate.dart';
 import '../domain/agent_tool.dart';
+import 'accessibility_tools.dart';
 import 'android_automation_tools.dart';
 import 'device_tools.dart';
 import 'phone_control_tools.dart';
@@ -24,6 +25,7 @@ class BuiltInTools {
           ...PhoneControlTools.all(),
           ...SystemTools.all(),
           ...AndroidAutomationTools.all(),
+          ...AccessibilityTools.all(),
         ]),
         ...DocumentAgentTools.all(),
         ...StorageAgentTools.tools(allowedRoots: allowedRoots),
