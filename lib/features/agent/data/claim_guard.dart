@@ -70,7 +70,7 @@ class ClaimGuard {
 
   static final RegExp _claim = RegExp(
     '^\\s*(all done|done|completed|task completed|finished)\\b|'
-    '\\bi(\\'ve| have)\\s+(just\\s+|now\\s+)?($_doneVerbs)\\b(?! up)|'
+    '\\bi(\'ve| have)\\s+(just\\s+|now\\s+)?($_doneVerbs)\\b(?! up)|'
     '\\bi\\s+($_doneVerbs)\\b(?! up)|'
     '\\b(has|have|was|were) been ($_doneVerbs)\\b(?! up)|'
     '\\btask completed\\b|✅',
