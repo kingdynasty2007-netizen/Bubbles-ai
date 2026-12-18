@@ -1,5 +1,6 @@
 import 'dart:math' as math;
 
+import '../../../core/phone_control_gate.dart';
 import '../domain/agent_tool.dart';
 import 'android_automation_tools.dart';
 import 'device_tools.dart';
@@ -7,6 +8,7 @@ import 'phone_control_tools.dart';
 import 'document_tools.dart';
 import 'extra_agent_tools.dart';
 import 'storage_tools.dart';
+import 'system_tools.dart';
 
 /// Safe built-in tools available to the agent out of the box.
 class BuiltInTools {
@@ -16,8 +18,13 @@ class BuiltInTools {
         currentTime(),
         calculator(),
         ...DeviceAgentTools.all(),
-        ...PhoneControlTools.all(),
-        ...AndroidAutomationTools.all(),
+        // Phone-control tools respect the master switch in
+        // Settings > Permissions & phone control.
+        ...PhoneControlGate.wrap([
+          ...PhoneControlTools.all(),
+          ...SystemTools.all(),
+          ...AndroidAutomationTools.all(),
+        ]),
         ...DocumentAgentTools.all(),
         ...StorageAgentTools.tools(allowedRoots: allowedRoots),
         ...ExtraAgentTools.all(),

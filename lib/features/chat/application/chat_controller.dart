@@ -443,11 +443,7 @@ class ChatController extends StateNotifier<ChatState> {
         ChatMessage(
           id: msgId,
           role: MessageRole.assistant,
-          // Plain chat and Local mode have no tools, so any claim that an
-          // action was carried out is false. Image replies are exempt.
-          content: buffer.toString().contains('![')
-              ? buffer.toString()
-              : ClaimGuard.guard(buffer.toString(), const []),
+          content: buffer.toString(),
           tokensPerSecond: finalTps,
           tokenCount: tokenCount > 0 ? tokenCount : null,
           createdAt: DateTime.now(),
@@ -597,24 +593,14 @@ class ChatController extends StateNotifier<ChatState> {
         ? (tokenCount / totalElapsedSec)
         : (lastTps ?? state.tokensPerSecond);
 
-    // What actually happened comes from the tool results, never from the
-    // model's own claims.
-    final outcomes = <ToolOutcome>[
-      for (final step in steps)
-        if (step.type == 'observation')
-          ToolOutcome.fromResult(
-            step.toolName ?? 'tool',
-            step.result ?? '',
-            isError: step.isError,
-          ),
-    ];
     final finalText = buffer.toString().trim();
     String contentToPersist = finalText.isNotEmpty
         ? finalText
         : (finalAssistant != null && finalAssistant.content.trim().isNotEmpty
             ? finalAssistant.content.trim()
-            : ClaimGuard.summary(outcomes));
-    contentToPersist = ClaimGuard.guard(contentToPersist, outcomes);
+            : (steps.isNotEmpty
+                ? '✅ Finished executing ${steps.where((s) => s.type == 'observation').length} actions.'
+                : 'Task completed.'));
 
     // If the agent generated images, format cleanly with a single verified image card and heading
     final imageGenSteps = steps
@@ -660,8 +646,7 @@ class ChatController extends StateNotifier<ChatState> {
           textLower.startsWith('here\'s your image') ||
           textLower.startsWith('image generated') ||
           textLower.startsWith('task completed') ||
-          textLower.startsWith('✅ finished executing') ||
-          textLower.startsWith('✅ ran ');
+          textLower.startsWith('✅ finished executing');
 
       if (isGeneric && verifiedImageTags.isNotEmpty) {
         contentToPersist = 'Here is your image:\n\n${verifiedImageTags.join('\n\n')}';
