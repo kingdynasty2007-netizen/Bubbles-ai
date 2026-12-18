@@ -25,6 +25,7 @@ class MainActivity : FlutterActivity() {
     private val CONTACTS_PERMISSION_REQUEST = 4102
     private val contactsExecutor = Executors.newSingleThreadExecutor()
     private var contactsPermissionResult: MethodChannel.Result? = null
+    private val systemBridge by lazy { SystemBridge(this) }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
@@ -203,7 +204,7 @@ class MainActivity : FlutterActivity() {
                             )
                         }
                     }
-                    else -> result.notImplemented()
+                    else -> if (!systemBridge.handle(call, result)) result.notImplemented()
                 }
             }
     }

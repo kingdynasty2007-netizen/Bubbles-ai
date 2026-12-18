@@ -14,6 +14,7 @@ import 'package:pocketstrike/features/settings/ui/local_models_screen.dart';
 import 'package:pocketstrike/features/settings/ui/mcp_settings_screen.dart';
 import 'package:pocketstrike/features/settings/ui/memory_settings_screen.dart';
 import 'package:pocketstrike/features/settings/ui/model_params_screen.dart';
+import 'package:pocketstrike/features/settings/ui/permissions_screen.dart';
 import 'package:pocketstrike/features/settings/ui/provider_edit_screen.dart';
 import 'package:pocketstrike/features/settings/ui/providers_settings_screen.dart';
 import 'package:pocketstrike/features/settings/ui/settings_screen.dart';
@@ -36,6 +37,7 @@ abstract class AppRoutes {
   static const settingsMcp = '/settings/mcp';
   static const settingsTelegram = '/settings/telegram';
   static const settingsStorage = '/settings/storage';
+  static const settingsPermissions = '/settings/permissions';
   static const settingsTools = '/settings/tools';
   static const settingsMemory = '/settings/memory';
   static const settingsHermes = '/settings/hermes';
@@ -116,6 +118,10 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: AppRoutes.settingsStorage,
         builder: (context, state) => const StorageSettingsScreen(),
+      ),
+      GoRoute(
+        path: AppRoutes.settingsPermissions,
+        builder: (context, state) => const PermissionsScreen(),
       ),
       GoRoute(
         path: AppRoutes.settingsTools,

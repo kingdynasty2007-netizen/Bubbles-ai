@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:pocketstrike/features/agent/data/app_name_matcher.dart';
 import 'package:pocketstrike/features/agent/domain/agent_tool.dart';
 
 /// Android app launching and contacts lookup through the native system bridge.
@@ -42,26 +43,6 @@ class PhoneControlTools {
           })
       .where((app) => app['label']!.isNotEmpty && app['package']!.isNotEmpty)
       .toList();
-
-  static List<Map<String, String>> _matchingApps(
-    List<Map<String, String>> entries,
-    String needle,
-  ) {
-    var matches = entries
-        .where((app) => app['label']!.toLowerCase() == needle)
-        .toList();
-    if (matches.isEmpty) {
-      matches = entries
-          .where((app) => app['label']!.toLowerCase().startsWith(needle))
-          .toList();
-    }
-    if (matches.isEmpty) {
-      matches = entries
-          .where((app) => app['label']!.toLowerCase().contains(needle))
-          .toList();
-    }
-    return matches;
-  }
 
   static List<AgentTool> all() => [
         listApps(),
@@ -116,21 +97,36 @@ class PhoneControlTools {
           if (requestedName.isEmpty) return 'Please provide an app name.';
           try {
             var entries = _appEntries(await _installedApps());
-            final needle = requestedName.toLowerCase();
-            var matches = _matchingApps(entries, needle);
-            if (matches.isEmpty) {
+            var match = AppNameMatcher.resolve(
+              requestedName,
+              [
+                for (final entry in entries)
+                  AppEntry(entry['label']!, entry['package']!),
+              ],
+            );
+            if (match.kind == AppMatchKind.none) {
               entries = _appEntries(await _installedApps(refresh: true));
-              matches = _matchingApps(entries, needle);
+              match = AppNameMatcher.resolve(
+                requestedName,
+                [
+                  for (final entry in entries)
+                    AppEntry(entry['label']!, entry['package']!),
+                ],
+              );
             }
-            if (matches.isEmpty) {
+            if (match.kind == AppMatchKind.none) {
               return 'No installed app named "$requestedName" was found.';
             }
-            if (matches.length > 1) {
-              final candidates = matches.take(5).map((app) => app['label']).join(', ');
+            if (match.kind == AppMatchKind.ambiguous) {
+              final candidates =
+                  match.matches.take(5).map((app) => app.label).join(', ');
               return 'More than one app matches "$requestedName": $candidates. '
                   'Please specify the exact app name.';
             }
-            final app = matches.first;
+            final app = {
+              'label': match.matches.first.label,
+              'package': match.matches.first.package,
+            };
             await _channel.invokeMethod<bool>(
               'openApp',
               {'package': app['package']},

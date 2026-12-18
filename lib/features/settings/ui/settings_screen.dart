@@ -118,6 +118,12 @@ class SettingsScreen extends ConsumerWidget {
             onTap: () => context.push('/settings/storage'),
           ),
           _SettingsTile(
+            icon: AppIcons.shieldCheck,
+            title: 'Permissions & phone control',
+            subtitle: 'Master switch, contacts, notifications, battery access',
+            onTap: () => context.push(AppRoutes.settingsPermissions),
+          ),
+          _SettingsTile(
             icon: AppIcons.brain,
             title: 'Memory & Context',
             subtitle: 'Context window turns size & local RAG store',
