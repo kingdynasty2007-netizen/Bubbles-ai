@@ -44,26 +44,6 @@ class PhoneControlTools {
       .where((app) => app['label']!.isNotEmpty && app['package']!.isNotEmpty)
       .toList();
 
-  static List<Map<String, String>> _matchingApps(
-    List<Map<String, String>> entries,
-    String needle,
-  ) {
-    var matches = entries
-        .where((app) => app['label']!.toLowerCase() == needle)
-        .toList();
-    if (matches.isEmpty) {
-      matches = entries
-          .where((app) => app['label']!.toLowerCase().startsWith(needle))
-          .toList();
-    }
-    if (matches.isEmpty) {
-      matches = entries
-          .where((app) => app['label']!.toLowerCase().contains(needle))
-          .toList();
-    }
-    return matches;
-  }
-
   static List<AgentTool> all() => [
         listApps(),
         openApp(),
@@ -117,13 +97,23 @@ class PhoneControlTools {
           if (requestedName.isEmpty) return 'Please provide an app name.';
           try {
             var entries = _appEntries(await _installedApps());
-            final match = AppNameMatcher.resolve(
+            var match = AppNameMatcher.resolve(
               requestedName,
               [
                 for (final entry in entries)
                   AppEntry(entry['label']!, entry['package']!),
               ],
             );
+            if (match.kind == AppMatchKind.none) {
+              entries = _appEntries(await _installedApps(refresh: true));
+              match = AppNameMatcher.resolve(
+                requestedName,
+                [
+                  for (final entry in entries)
+                    AppEntry(entry['label']!, entry['package']!),
+                ],
+              );
+            }
             if (match.kind == AppMatchKind.none) {
               return 'No installed app named "$requestedName" was found.';
             }

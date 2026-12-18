@@ -1,4 +1,4 @@
-/// Forgiving app-name matching for "open <app>".
+/// Forgiving app-name matching for "open `<app>`".
 ///
 /// Handles punctuation, spacing, case, common spellings and voice-to-text
 /// slips ("what's app", "WHATS APP", "watsapp", "whats up") and short
