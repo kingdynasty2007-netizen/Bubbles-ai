@@ -266,13 +266,16 @@ class ChatController extends StateNotifier<ChatState> {
     _cancelToken = CancelToken();
 
     try {
-      if (state.agentMode) {
-        // Simple commands ("open WhatsApp", "battery", "timer 5 minutes")
-        // run directly, with no model call.
-        final handled = attachments.isEmpty && !isExplicitImage
-            ? await _tryRouteCommand(conversationId, trimmed)
-            : false;
-        if (!handled) {
+      final canRoute = (state.agentMode || state.localMode) &&
+          attachments.isEmpty &&
+          !isExplicitImage &&
+          !isImageRequest;
+      final handled = canRoute
+          ? await _tryRouteCommand(conversationId, trimmed)
+          : false;
+
+      if (!handled) {
+        if (state.agentMode) {
           await _runAgent(
             conversationId: conversationId,
             provider: provider,
@@ -280,15 +283,15 @@ class ChatController extends StateNotifier<ChatState> {
             params: params,
             history: history,
           );
+        } else {
+          await _runPlainChat(
+            conversationId: conversationId,
+            provider: provider,
+            model: model,
+            params: params,
+            history: history,
+          );
         }
-      } else {
-        await _runPlainChat(
-          conversationId: conversationId,
-          provider: provider,
-          model: model,
-          params: params,
-          history: history,
-        );
       }
     } finally {
       state = state.copyWith(
@@ -752,7 +755,15 @@ class ChatController extends StateNotifier<ChatState> {
     final routed = CommandRouter.route(text);
     if (routed == null) return false;
 
-    final tools = await _availableTools(conversationId);
+    List<AgentTool> tools;
+    try {
+      tools = await _availableTools(conversationId).timeout(
+        const Duration(seconds: 3),
+      );
+    } catch (_) {
+      // Tool list unavailable (for example, an MCP server is offline).
+      return false;
+    }
     AgentTool? tool;
     for (final candidate in tools) {
       if (candidate.name == routed.tool) {
@@ -850,11 +861,20 @@ class ChatController extends StateNotifier<ChatState> {
     }
 
     if (state.agentMode) {
+      const agentCapabilityInstruction =
+          'Only use the tools in your tool list. Never claim or offer an ability that no tool provides. If no tool can do what is asked, say so plainly. Never claim an action succeeded unless a tool result says it did.';
       const agentImageInstruction =
           'You have full capabilities to generate images using the "generate_image" tool. When the user asks you to generate, create, draw, paint, design, or render an image, artwork, illustration, photo, or wallpaper, ALWAYS call the "generate_image" tool with a detailed, creative visual prompt and "1:1" aspect ratio unless specified otherwise.';
       systemPrompt = systemPrompt.isEmpty
-          ? agentImageInstruction
-          : '$systemPrompt\n\n$agentImageInstruction';
+          ? agentCapabilityInstruction
+          : '$systemPrompt\n\n$agentCapabilityInstruction';
+      systemPrompt = '$systemPrompt\n\n$agentImageInstruction';
+    } else if (!state.localMode) {
+      const noToolsInstruction =
+          'You have no tools in this mode. You cannot access the device, battery, contacts, apps, files, or clipboard. If the user asks for something that needs device access, say it needs Agent mode. Never offer to request permissions.';
+      systemPrompt = systemPrompt.isEmpty
+          ? noToolsInstruction
+          : '$systemPrompt\n\n$noToolsInstruction';
     }
 
     if (systemPrompt.isNotEmpty) {
