@@ -2,6 +2,8 @@ import 'dart:io';
 
 enum LocalModelType { chatGguf, uncensoredGguf, imageModel }
 
+enum ModelFileStatus { missing, incomplete, unreadable, notGguf, ready }
+
 class LocalModelInfo {
   const LocalModelInfo({
     required this.id,
@@ -56,15 +58,38 @@ class LocalModelInfo {
       name.toLowerCase().contains('abliterated') ||
       name.toLowerCase().contains('uncensored');
 
-  bool get isDownloaded {
+  ModelFileStatus get fileStatus {
+    final path = effectiveFilePath;
+    final file = File(path);
     try {
-      final f = File(filePath);
-      if (f.existsSync() && f.lengthSync() > 0) return true;
-      final dlFile = File('/storage/emulated/0/Download/$name');
-      if (dlFile.existsSync() && dlFile.lengthSync() > 0) return true;
-    } catch (_) {}
-    return false;
+      if (!file.existsSync()) return ModelFileStatus.missing;
+      final length = file.lengthSync();
+      if (fileSizeBytes > 0 && length < fileSizeBytes * 0.98) {
+        return ModelFileStatus.incomplete;
+      }
+      RandomAccessFile? handle;
+      try {
+        handle = file.openSync(mode: FileMode.read);
+        final header = handle.readSync(4);
+        if (header.length != 4) return ModelFileStatus.incomplete;
+        if (header[0] != 0x47 ||
+            header[1] != 0x47 ||
+            header[2] != 0x55 ||
+            header[3] != 0x46) {
+          return ModelFileStatus.notGguf;
+        }
+      } catch (_) {
+        return ModelFileStatus.unreadable;
+      } finally {
+        handle?.closeSync();
+      }
+      return ModelFileStatus.ready;
+    } catch (_) {
+      return ModelFileStatus.unreadable;
+    }
   }
+
+  bool get isDownloaded => fileStatus == ModelFileStatus.ready;
 
   String get effectiveFilePath {
     try {

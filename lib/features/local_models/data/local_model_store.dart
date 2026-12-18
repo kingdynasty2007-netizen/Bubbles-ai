@@ -668,6 +668,17 @@ class LocalModelStoreNotifier extends Notifier<LocalModelState> {
     await _saveModels(updated);
   }
 
+  /// Deletes an invalid or incomplete model file while keeping its preset entry.
+  Future<void> deleteModelFile(String modelId) async {
+    final model = state.models.where((m) => m.id == modelId).firstOrNull;
+    if (model == null) return;
+    final file = File(model.effectiveFilePath);
+    if (file.existsSync()) {
+      await file.delete();
+    }
+    state = state.copyWith(models: [...state.models]);
+  }
+
   /// Deletes an imported model from the list.
   Future<void> deleteModel(String modelId) async {
     if (state.activeModelId == modelId) {

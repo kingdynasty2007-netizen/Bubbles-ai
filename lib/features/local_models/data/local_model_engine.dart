@@ -443,15 +443,28 @@ class LocalAIProvider implements AIProvider {
     }
 
     final effectivePath = model.effectiveFilePath;
-    final file = File(effectivePath);
-    if (!file.existsSync()) {
+    final status = model.fileStatus;
+    if (status != ModelFileStatus.ready) {
+      final reason = switch (status) {
+        ModelFileStatus.missing =>
+          'The model file is missing from device storage.',
+        ModelFileStatus.incomplete =>
+          'The model file is incomplete: expected at least ${(model.fileSizeBytes * 0.98).round()} bytes, found ${File(effectivePath).lengthSync()} bytes.',
+        ModelFileStatus.unreadable =>
+          'The model file exists but cannot be read. Check storage permissions.',
+        ModelFileStatus.notGguf =>
+          'The file does not begin with the GGUF header.',
+        ModelFileStatus.ready => '',
+      };
       yield TextDeltaEvent(
-        '⚠️ **No Offline Model Downloaded on Storage**\n\n'
-        'You have selected **${model.name}**, but its model weights are not downloaded on device storage yet.\n\n'
-        '### 🚀 Quick Start (1-Tap Download):\n'
-        '1. Go to **Settings > Local & Offline Models**.\n'
-        '2. Tap **"⬇ Download Model"** on **${model.name}** (or lightweight models like **LFM 2.5 230M** or **SmolLM2 135M**).\n'
-        '3. Once downloaded, tap **"Load into RAM"** and start chatting 100% offline!',
+        status == ModelFileStatus.missing
+            ? '⚠️ **No Offline Model Downloaded on Storage**\n\n'
+                'You have selected **${model.name}**, but its model weights are not downloaded on device storage yet.\n\n'
+                '### 🚀 Quick Start (1-Tap Download):\n'
+                '1. Go to **Settings > Local & Offline Models**.\n'
+                '2. Tap **"⬇ Download Model"** on **${model.name}**.\n'
+                '3. Once downloaded, tap **"Load into RAM"** and start chatting 100% offline!'
+            : '⚠️ **Local model file problem**\n\n$reason',
       );
       yield const StreamDoneEvent();
       return;

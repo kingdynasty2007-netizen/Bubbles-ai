@@ -462,6 +462,10 @@ class _LocalModelsScreenState extends ConsumerState<LocalModelsScreen> {
   ) {
     final isExpanded = _expandedModelId == model.id;
     final isActive = state.activeModelId == model.id;
+    final fileStatus = model.fileStatus;
+    final hasFileProblem = fileStatus == ModelFileStatus.incomplete ||
+        fileStatus == ModelFileStatus.unreadable ||
+        fileStatus == ModelFileStatus.notGguf;
     final isDownloaded = model.isDownloaded;
     final isDownloading = state.isDownloading(model.id);
     final downloadProgress = state.getProgress(model.id);
@@ -657,8 +661,40 @@ class _LocalModelsScreenState extends ConsumerState<LocalModelsScreen> {
               const SizedBox(height: 6),
             ],
 
+            if (hasFileProblem) ...[
+              const Text(
+                'File problem',
+                style: TextStyle(
+                  color: Colors.redAccent,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
+              Text(
+                switch (fileStatus) {
+                  ModelFileStatus.incomplete => 'The downloaded file is incomplete.',
+                  ModelFileStatus.unreadable => 'The model file cannot be read. Check its storage permissions.',
+                  ModelFileStatus.notGguf => 'The file header is not a valid GGUF file.',
+                  _ => 'The model file is invalid.',
+                },
+                style: const TextStyle(color: Colors.redAccent, fontSize: 11),
+              ),
+              SizedBox(
+                width: double.infinity,
+                height: 36,
+                child: OutlinedButton.icon(
+                  icon: const Icon(Icons.delete_outline, size: 14, color: Colors.redAccent),
+                  label: const Text('Delete and re-download'),
+                  onPressed: () async {
+                    await notifier.deleteModelFile(model.id);
+                    if (mounted) setState(() {});
+                  },
+                ),
+              ),
+            ],
+
             // Download Button (When not yet downloaded on storage)
-            if (!isDownloaded && !isDownloading) ...[
+            if (!isDownloaded && !isDownloading && !hasFileProblem) ...[
               SizedBox(
                 width: double.infinity,
                 height: 36,
