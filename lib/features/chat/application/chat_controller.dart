@@ -266,13 +266,16 @@ class ChatController extends StateNotifier<ChatState> {
     _cancelToken = CancelToken();
 
     try {
-      if (state.agentMode) {
-        // Simple commands ("open WhatsApp", "battery", "timer 5 minutes")
-        // run directly, with no model call.
-        final handled = attachments.isEmpty && !isExplicitImage
-            ? await _tryRouteCommand(conversationId, trimmed)
-            : false;
-        if (!handled) {
+      final canRoute = (state.agentMode || state.localMode) &&
+          attachments.isEmpty &&
+          !isExplicitImage &&
+          !isImageRequest;
+      final handled = canRoute
+          ? await _tryRouteCommand(conversationId, trimmed)
+          : false;
+
+      if (!handled) {
+        if (state.agentMode) {
           await _runAgent(
             conversationId: conversationId,
             provider: provider,
@@ -280,15 +283,15 @@ class ChatController extends StateNotifier<ChatState> {
             params: params,
             history: history,
           );
+        } else {
+          await _runPlainChat(
+            conversationId: conversationId,
+            provider: provider,
+            model: model,
+            params: params,
+            history: history,
+          );
         }
-      } else {
-        await _runPlainChat(
-          conversationId: conversationId,
-          provider: provider,
-          model: model,
-          params: params,
-          history: history,
-        );
       }
     } finally {
       state = state.copyWith(
@@ -752,7 +755,15 @@ class ChatController extends StateNotifier<ChatState> {
     final routed = CommandRouter.route(text);
     if (routed == null) return false;
 
-    final tools = await _availableTools(conversationId);
+    List<AgentTool> tools;
+    try {
+      tools = await _availableTools(conversationId).timeout(
+        const Duration(seconds: 3),
+      );
+    } catch (_) {
+      // Tool list unavailable (for example, an MCP server is offline).
+      return false;
+    }
     AgentTool? tool;
     for (final candidate in tools) {
       if (candidate.name == routed.tool) {
