@@ -27,6 +27,12 @@ class AgentEngine {
   /// Safety bound so a runaway model can't loop forever.
   final int maxSteps;
 
+  static const List<Duration> _retryDelays = [
+    Duration(seconds: 2),
+    Duration(seconds: 5),
+    Duration(seconds: 12),
+  ];
+
   /// Total time limit for one run.
   final Duration maxDuration;
 
@@ -85,28 +91,48 @@ class AgentEngine {
       String? streamError;
 
       final modelStopwatch = Stopwatch()..start();
-      await for (final event in provider.streamMessage(ChatRequest(
-        messages: messages,
-        model: model,
-        params: params,
-        tools: tools.map((t) => t.toSpec()).toList(),
-        cancelToken: cancelToken,
-      ))) {
-        switch (event) {
-          case TextDeltaEvent(:final text):
-            textBuffer.write(text);
-            yield AgentTextDeltaEvent(text);
-          case SpeedMetricsEvent():
+      for (var attempt = 0;; attempt++) {
+        streamError = null;
+        await for (final event in provider.streamMessage(ChatRequest(
+          messages: messages,
+          model: model,
+          params: params,
+          tools: tools.map((t) => t.toSpec()).toList(),
+          cancelToken: cancelToken,
+        ))) {
+          switch (event) {
+            case TextDeltaEvent(:final text):
+              textBuffer.write(text);
+              yield AgentTextDeltaEvent(text);
+            case SpeedMetricsEvent():
+              break;
+            case ToolCallsEvent(:final calls):
+              toolCalls.addAll(calls);
+            case UsageEvent(:final usage):
+              yield AgentUsageEvent(usage);
+            case StreamDoneEvent():
+              break;
+            case StreamErrorEvent(:final message):
+              streamError = message;
+          }
+          if (cancelToken?.isCancelled ?? false) {
+            cancelled = true;
             break;
-          case ToolCallsEvent(:final calls):
-            toolCalls.addAll(calls);
-          case UsageEvent(:final usage):
-            yield AgentUsageEvent(usage);
-          case StreamDoneEvent():
-            break;
-          case StreamErrorEvent(:final message):
-            streamError = message;
+          }
         }
+        if (cancelled) break;
+        // A busy server (503 and similar) usually clears in seconds. Retry
+        // only when nothing has been received yet, so nothing is repeated.
+        final retriable = streamError != null &&
+            textBuffer.isEmpty &&
+            toolCalls.isEmpty &&
+            AgentGuards.isTransientError(streamError) &&
+            attempt < _retryDelays.length;
+        if (!retriable) break;
+        yield AgentStatusEvent(
+          'The model is busy. Retrying (${attempt + 1} of ${_retryDelays.length})…',
+        );
+        await Future<void>.delayed(_retryDelays[attempt]);
         if (cancelToken?.isCancelled ?? false) {
           cancelled = true;
           break;
@@ -126,7 +152,8 @@ class AgentEngine {
         aborted = true;
         if (lastObservation != null) {
           yield AgentTextDeltaEvent(
-            '\n\nThe model hit an error before it could answer, so here is '
+            '\n\nThe model hit an error before it could answer '
+            '(${AgentGuards.shorten(streamError, 200)}), so here is '
             'the last result from your phone:\n'
             '${AgentGuards.shorten(lastObservation, 1500)}',
           );

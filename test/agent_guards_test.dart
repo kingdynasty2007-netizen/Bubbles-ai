@@ -86,6 +86,20 @@ void main() {
     });
   });
 
+  group('AgentGuards.isTransientError', () {
+    test('retries busy-server and short rate-limit errors', () {
+      expect(AgentGuards.isTransientError('HTTP 503: model is overloaded'), isTrue);
+      expect(AgentGuards.isTransientError('The service is UNAVAILABLE'), isTrue);
+      expect(AgentGuards.isTransientError('429 Too Many Requests'), isTrue);
+      expect(AgentGuards.isTransientError('Connection reset by peer'), isTrue);
+    });
+
+    test('does not retry errors that will not fix themselves', () {
+      expect(AgentGuards.isTransientError('HTTP 401: invalid API key'), isFalse);
+      expect(AgentGuards.isTransientError('HTTP 400: bad request'), isFalse);
+    });
+  });
+
   group('LoopGuard', () {
     test('stops after the time limit', () {
       var now = Duration.zero;

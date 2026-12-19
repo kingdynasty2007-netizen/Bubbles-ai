@@ -99,6 +99,28 @@ class AgentGuards {
     }
   }
 
+  /// True for errors that usually clear by themselves: a busy or overloaded
+  /// server, a short rate limit, or a dropped connection.
+  static bool isTransientError(String message) {
+    final lower = message.toLowerCase();
+    const markers = [
+      '503',
+      '502',
+      '504',
+      '500',
+      '429',
+      'unavailable',
+      'overloaded',
+      'high demand',
+      'timeout',
+      'timed out',
+      'temporarily',
+      'connection',
+      'socket',
+    ];
+    return markers.any(lower.contains);
+  }
+
   static String shorten(String text, int max) =>
       text.length <= max ? text : '${text.substring(0, max)}…';
 }
