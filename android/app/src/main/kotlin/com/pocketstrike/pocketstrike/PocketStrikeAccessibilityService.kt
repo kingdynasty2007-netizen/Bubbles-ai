@@ -157,6 +157,25 @@ class PocketStrikeAccessibilityService : AccessibilityService() {
         }
     }
 
+    /** Which app is in front and how long the screen has been quiet. */
+    fun screenInfo(): Map<String, Any?> {
+        val root = rootInActiveWindow
+        val packageName = root?.packageName?.toString() ?: ""
+        if (root != null) recycleNode(root)
+        val since = if (lastChangeMillis == 0L) {
+            Long.MAX_VALUE / 4
+        } else {
+            System.currentTimeMillis() - lastChangeMillis
+        }
+        return mapOf("ok" to true, "package" to packageName, "sinceChangeMs" to since)
+    }
+
+    /** Drops the stored screen so no element can be acted on. */
+    fun forget(): Map<String, Any?> {
+        clearNodes()
+        return mapOf("ok" to true)
+    }
+
     // ---- Acting -----------------------------------------------------------
 
     fun tap(index: Int): Map<String, Any?> {
@@ -255,8 +274,13 @@ class PocketStrikeAccessibilityService : AccessibilityService() {
     private val STALE =
         "The screen changed since it was last read. Call read_screen again first."
 
-    private fun staleOrMissing(index: Int): Map<String, Any?> =
-        if (!snapshotValid) fail(STALE) else fail("There is no element $index on the last screen read.")
+    private fun staleOrMissing(index: Int): Map<String, Any?> = when {
+        !snapshotValid -> fail(STALE)
+        index < 1 || index > nodes.size ->
+            fail("There is no element $index; the last read had ${nodes.size} elements.")
+        else ->
+            fail("Element $index changed or disappeared since the last read. Call read_screen again.")
+    }
 
     private fun nodeFor(index: Int): AccessibilityNodeInfo? {
         if (!snapshotValid) return null

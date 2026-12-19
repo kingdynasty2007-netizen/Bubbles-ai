@@ -10,18 +10,25 @@ import '../../../shared/widgets/confirm_action_sheet.dart';
 import '../../providers/domain/ai_provider.dart';
 import '../domain/agent_event.dart';
 import '../domain/agent_tool.dart';
+import 'agent_guards.dart';
 
 /// ReAct-style agent loop: think → act → observe → repeat.
 ///
 /// The engine is UI-agnostic: confirmations are requested through the
 /// [requestConfirmation] callback and surfaced by the chat layer.
 class AgentEngine {
-  AgentEngine({this.maxSteps = 50});
+  AgentEngine({
+    this.maxSteps = 50,
+    this.maxDuration = const Duration(minutes: 3),
+  });
 
   static const _uuid = Uuid();
 
   /// Safety bound so a runaway model can't loop forever.
   final int maxSteps;
+
+  /// Total time limit for one run.
+  final Duration maxDuration;
 
   Stream<AgentEvent> run({
     required AIProvider provider,
@@ -46,12 +53,23 @@ class AgentEngine {
     final approved = Set<String>.from(sessionApproved);
     var cancelled = false;
     var completedSteps = 0;
+    final guard = LoopGuard(maxDuration: maxDuration);
+    String? stopReason;
+    String? lastObservation;
+    var aborted = false;
 
     for (var step = 0; step < maxSteps; step++) {
       if (cancelToken?.isCancelled ?? false) {
         cancelled = true;
         break;
       }
+
+      final timeStop = guard.checkTime();
+      if (timeStop != null) {
+        stopReason = timeStop;
+        break;
+      }
+      AgentGuards.pruneScreenReads(messages);
 
       completedSteps = step + 1;
       final stepStopwatch = Stopwatch()..start();
@@ -105,6 +123,14 @@ class AgentEngine {
 
       if (streamError != null) {
         yield AgentRunErrorEvent(streamError);
+        aborted = true;
+        if (lastObservation != null) {
+          yield AgentTextDeltaEvent(
+            '\n\nThe model hit an error before it could answer, so here is '
+            'the last result from your phone:\n'
+            '${AgentGuards.shorten(lastObservation, 1500)}',
+          );
+        }
         stepStopwatch.stop();
         debugPrint('[agent] step ${step + 1} model=${modelElapsedMs}ms tool=<none> 0ms total=${stepStopwatch.elapsedMilliseconds}ms');
         break;
@@ -212,17 +238,28 @@ class AgentEngine {
           toolName: call.name,
           createdAt: DateTime.now(),
         ));
+        lastObservation = observation;
+        final stop = guard.record(call.name, observation, isError: isError);
+        if (stop != null) {
+          stopReason = stop;
+          break;
+        }
       }
 
       stepStopwatch.stop();
       final toolLabel = stepToolNames.isEmpty ? '<none>' : stepToolNames.join('+');
       debugPrint('[agent] step ${step + 1} model=${modelElapsedMs}ms tool=$toolLabel ${toolElapsedMs}ms total=${stepStopwatch.elapsedMilliseconds}ms');
       if (cancelled) break;
+      if (stopReason != null) break;
     }
 
     // If loop finished and the last message was a tool result (i.e. model hasn't synthesized a conclusion),
     // request a final synthesis step without tools so the agent never finishes silently!
-    if (!cancelled && messages.isNotEmpty && messages.last.role == MessageRole.tool) {
+    if (!cancelled &&
+        !aborted &&
+        stopReason == null &&
+        messages.isNotEmpty &&
+        messages.last.role == MessageRole.tool) {
       yield const AgentStatusEvent('Summarizing actions…');
       final finalBuffer = StringBuffer();
       try {
@@ -248,6 +285,17 @@ class AgentEngine {
           yield AgentAssistantMessageEvent(summaryMessage);
         }
       } catch (_) {}
+    }
+
+    if (stopReason != null) {
+      final stopText = 'Stopped: $stopReason';
+      yield AgentTextDeltaEvent('\n\n$stopText');
+      yield AgentAssistantMessageEvent(ChatMessage(
+        id: _uuid.v4(),
+        role: MessageRole.assistant,
+        content: stopText,
+        createdAt: DateTime.now(),
+      ));
     }
 
     runStopwatch.stop();

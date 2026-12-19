@@ -127,8 +127,8 @@ class _PermissionsScreenState extends ConsumerState<PermissionsScreen>
         case 'grant':
           await _channel.invokeMethod<Object?>('requestContactsPermission');
         case 'battery':
-          await _channel
-              .invokeMethod<Object?>('openSettingsPage', {'page': 'battery'});
+          await _channel.invokeMethod<Object?>(
+              'openSettingsPage', {'page': 'battery_exempt'});
         case 'accessibility':
           await _channel.invokeMethod<Object?>(
               'openSettingsPage', {'page': 'accessibility'});

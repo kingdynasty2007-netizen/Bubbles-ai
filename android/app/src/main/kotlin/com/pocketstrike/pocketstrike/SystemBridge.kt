@@ -275,6 +275,8 @@ class SystemBridge(private val activity: Activity) {
             "display" -> Intent(Settings.ACTION_DISPLAY_SETTINGS)
             "sound" -> Intent(Settings.ACTION_SOUND_SETTINGS)
             "battery" -> Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)
+            "battery_exempt" -> Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                .setData(Uri.parse("package:" + activity.packageName))
             "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
             "accessibility" -> Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
             "notifications" -> Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

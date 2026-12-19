@@ -26,6 +26,8 @@ class AccessibilityBridge(private val activity: Activity) {
                 )
             )
             "a11yReadScreen" -> withService(result) { it.readScreen() }
+            "a11yScreenInfo" -> withService(result) { it.screenInfo() }
+            "a11yForget" -> withService(result) { it.forget() }
             "a11yTap" -> {
                 val index = call.argument<Int>("element")
                 if (index == null) badArgs(result) else withService(result) { it.tap(index) }
