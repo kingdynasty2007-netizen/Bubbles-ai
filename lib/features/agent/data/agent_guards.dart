@@ -1,4 +1,5 @@
 import '../../../core/models/chat_models.dart';
+import '../domain/agent_tool.dart';
 import 'claim_guard.dart';
 
 /// Pure helpers that keep the phone-control agent loop safe and cheap.
@@ -119,6 +120,65 @@ class AgentGuards {
       'socket',
     ];
     return markers.any(lower.contains);
+  }
+
+  /// Tools used for phone control. A phone task is sent only these, which
+  /// keeps each request small.
+  static const Set<String> phoneToolNames = {
+    'open_and_read',
+    'read_screen',
+    'tap_element',
+    'type_into_element',
+    'scroll_screen',
+    'press_system_button',
+    'open_app',
+    'list_apps',
+    'find_contact',
+    'open_url',
+    'dial_number',
+    'compose_sms',
+    'share_text',
+    'get_volume',
+    'set_volume',
+    'set_flashlight',
+    'set_alarm',
+    'set_timer',
+    'add_calendar_event',
+    'open_settings_page',
+    'get_battery_status',
+    'get_network_info',
+    'get_current_time',
+  };
+
+  static final RegExp _phoneTask = RegExp(
+    r'\b(whatsapp|telegram|instagram|facebook|tiktok|snapchat|screen|tap|scroll|flashlight|alarm|timer|wi-?fi|bluetooth)\b',
+    caseSensitive: false,
+  );
+
+  /// True when a message is about using the phone.
+  static bool isPhoneTask(String text) {
+    final t = text.trim().toLowerCase();
+    if (t.isEmpty) return false;
+    return RegExp(r'^(open|launch|start) ').hasMatch(t) ||
+        _phoneTask.hasMatch(t);
+  }
+
+  /// For a phone task, keeps only the phone tools. Otherwise (or if none are
+  /// available) returns [tools] unchanged.
+  static List<AgentTool> slimTools(
+    List<AgentTool> tools,
+    List<ChatMessage> history,
+  ) {
+    String latest = '';
+    for (var i = history.length - 1; i >= 0; i--) {
+      if (history[i].role == MessageRole.user) {
+        latest = history[i].content;
+        break;
+      }
+    }
+    if (!isPhoneTask(latest)) return tools;
+    final slim = tools.where((t) => phoneToolNames.contains(t.name)).toList();
+    return slim.isEmpty ? tools : slim;
   }
 
   static String shorten(String text, int max) =>

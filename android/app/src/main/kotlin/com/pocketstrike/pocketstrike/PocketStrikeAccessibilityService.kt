@@ -26,7 +26,7 @@ class PocketStrikeAccessibilityService : AccessibilityService() {
         @Volatile
         var instance: PocketStrikeAccessibilityService? = null
 
-        private const val MAX_ELEMENTS = 60
+        private const val MAX_ELEMENTS = 40
         private const val MAX_LABEL = 60
         private const val MAX_DEPTH = 40
 

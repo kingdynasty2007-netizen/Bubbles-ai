@@ -1,6 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:pocketstrike/core/models/chat_models.dart';
 import 'package:pocketstrike/features/agent/data/agent_guards.dart';
+import 'package:pocketstrike/features/agent/domain/agent_tool.dart';
 
 ChatMessage _tool(String id, String name, String content) => ChatMessage(
   id: id,
@@ -88,15 +89,56 @@ void main() {
 
   group('AgentGuards.isTransientError', () {
     test('retries busy-server and short rate-limit errors', () {
-      expect(AgentGuards.isTransientError('HTTP 503: model is overloaded'), isTrue);
-      expect(AgentGuards.isTransientError('The service is UNAVAILABLE'), isTrue);
+      expect(
+        AgentGuards.isTransientError('HTTP 503: model is overloaded'),
+        isTrue,
+      );
+      expect(
+        AgentGuards.isTransientError('The service is UNAVAILABLE'),
+        isTrue,
+      );
       expect(AgentGuards.isTransientError('429 Too Many Requests'), isTrue);
       expect(AgentGuards.isTransientError('Connection reset by peer'), isTrue);
     });
 
     test('does not retry errors that will not fix themselves', () {
-      expect(AgentGuards.isTransientError('HTTP 401: invalid API key'), isFalse);
+      expect(
+        AgentGuards.isTransientError('HTTP 401: invalid API key'),
+        isFalse,
+      );
       expect(AgentGuards.isTransientError('HTTP 400: bad request'), isFalse);
+    });
+  });
+
+  group('slimTools', () {
+    AgentTool tool(String name) => AgentTool(
+      name: name,
+      description: name,
+      inputSchema: const {'type': 'object', 'properties': <String, dynamic>{}},
+      risk: ToolRisk.safe,
+      run: (args) async => '',
+    );
+    final all = [tool('read_screen'), tool('open_app'), tool('web_search')];
+    ChatMessage user(String text) =>
+        ChatMessage(id: 'u', role: MessageRole.user, content: text);
+
+    test('detects phone tasks', () {
+      expect(AgentGuards.isPhoneTask('open whatsapp'), isTrue);
+      expect(AgentGuards.isPhoneTask('tap the search icon'), isTrue);
+      expect(AgentGuards.isPhoneTask('write a python script'), isFalse);
+      expect(AgentGuards.isPhoneTask(''), isFalse);
+    });
+
+    test('a phone task gets only phone tools', () {
+      final slim = AgentGuards.slimTools(all, [user('open whatsapp')]);
+      expect(slim.map((t) => t.name).toList(), ['read_screen', 'open_app']);
+    });
+
+    test('other tasks keep every tool', () {
+      final slim = AgentGuards.slimTools(all, [
+        user('search the web for dogs'),
+      ]);
+      expect(slim.length, 3);
     });
   });
 

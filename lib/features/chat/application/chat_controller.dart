@@ -8,8 +8,10 @@ import 'package:pocketstrike/core/db/app_database.dart';
 import 'package:pocketstrike/core/models/chat_models.dart';
 import 'package:pocketstrike/core/storage/prefs_provider.dart';
 import 'package:pocketstrike/features/agent/data/agent_engine.dart';
+import 'package:pocketstrike/features/agent/data/agent_guards.dart';
 import 'package:pocketstrike/features/agent/data/claim_guard.dart';
 import 'package:pocketstrike/features/agent/data/command_router.dart';
+import 'package:pocketstrike/features/agent/data/whatsapp_recipe.dart';
 import 'package:pocketstrike/features/agent/data/hermes_memory_store.dart';
 import 'package:pocketstrike/features/agent/domain/agent_event.dart';
 import 'package:pocketstrike/features/agent/domain/agent_tool.dart';
@@ -271,7 +273,8 @@ class ChatController extends StateNotifier<ChatState> {
           !isExplicitImage &&
           !isImageRequest;
       final handled = canRoute
-          ? await _tryRouteCommand(conversationId, trimmed)
+          ? (await _tryRouteRecipe(conversationId, trimmed) ||
+              await _tryRouteCommand(conversationId, trimmed))
           : false;
 
       if (!handled) {
@@ -500,7 +503,7 @@ class ChatController extends StateNotifier<ChatState> {
       history: history,
       model: model,
       params: params,
-      tools: tools,
+      tools: AgentGuards.slimTools(tools, history),
       policy: _policy,
       sessionApproved: _sessionApprovedTools,
       forceConfirm: forceConfirm,
@@ -751,6 +754,78 @@ class ChatController extends StateNotifier<ChatState> {
 
   /// Runs a simple, unambiguous command directly, without a model call.
   /// Returns true when the command was fully handled.
+  /// Runs multi-step tasks (such as sending a WhatsApp message) with no model.
+  Future<bool> _tryRouteRecipe(String conversationId, String text) async {
+    final recipe = CommandRouter.routeRecipe(text);
+    if (recipe == null || recipe.kind != 'whatsapp_send') return false;
+
+    List<AgentTool> tools;
+    try {
+      tools = await _availableTools(conversationId).timeout(
+        const Duration(seconds: 3),
+      );
+    } catch (_) {
+      return false;
+    }
+    AgentTool? byName(String name) {
+      for (final t in tools) {
+        if (t.name == name) return t;
+      }
+      return null;
+    }
+
+    for (final needed in const [
+      'find_contact',
+      'open_url',
+      'read_screen',
+      'tap_element',
+    ]) {
+      if (byName(needed) == null) return false;
+    }
+    final tapTool = byName('tap_element')!;
+    final handler = confirmHandler;
+    if (handler == null) return false;
+
+    Future<String> call(String name, Map<String, dynamic> args) async {
+      final tool = byName(name);
+      if (tool == null) return 'Could not run $name: tool unavailable.';
+      try {
+        return await tool.run(args);
+      } catch (e) {
+        return 'Could not run $name: $e';
+      }
+    }
+
+    Future<bool> confirmSend(String intent) async {
+      final result = await handler(
+        tapTool,
+        ToolCallInfo(
+          id: _uuid.v4(),
+          name: 'tap_element',
+          argumentsJson: jsonEncode({'intent': intent}),
+        ),
+      );
+      return result != ConfirmResult.deny;
+    }
+
+    final output = await WhatsAppRecipe.run(
+      contactName: recipe.args['name']!,
+      message: recipe.args['message']!,
+      call: call,
+      confirmSend: confirmSend,
+    );
+    await _persistMessage(
+      conversationId,
+      ChatMessage(
+        id: _uuid.v4(),
+        role: MessageRole.assistant,
+        content: output,
+        createdAt: DateTime.now(),
+      ),
+    );
+    return true;
+  }
+
   Future<bool> _tryRouteCommand(String conversationId, String text) async {
     final routed = CommandRouter.route(text);
     if (routed == null) return false;
@@ -773,7 +848,24 @@ class ChatController extends StateNotifier<ChatState> {
     }
     // Only plain, safe tools are routed. Anything else goes through the agent
     // loop and its confirmation cards.
-    if (tool == null || tool.risk != ToolRisk.safe) return false;
+    // A command the user typed exactly (for example "tap 3") needs no card.
+    if (tool == null || (tool.risk != ToolRisk.safe && !routed.userDirect)) {
+      return false;
+    }
+
+    if (routed.delaySeconds > 0) {
+      await _persistMessage(
+        conversationId,
+        ChatMessage(
+          id: _uuid.v4(),
+          role: MessageRole.assistant,
+          content: 'Running in ${routed.delaySeconds} seconds. Switch to the '
+              'app now.',
+          createdAt: DateTime.now(),
+        ),
+      );
+      await Future<void>.delayed(Duration(seconds: routed.delaySeconds));
+    }
 
     final watch = Stopwatch()..start();
     String output;

@@ -7,7 +7,20 @@ library;
 
 /// A command the router decided it can run directly, without a model call.
 class RoutedCommand {
-  const RoutedCommand(this.tool, this.args, this.rule);
+  const RoutedCommand(
+    this.tool,
+    this.args,
+    this.rule, {
+    this.userDirect = false,
+    this.delaySeconds = 0,
+  });
+
+  /// True when the user typed the exact action themselves (for example
+  /// "tap 3"), so no confirmation card is needed for it.
+  final bool userDirect;
+
+  /// Seconds to wait before running, so the user can switch to another app.
+  final int delaySeconds;
 
   /// Name of the agent tool to run (must exist in the built-in tool list).
   final String tool;
@@ -22,8 +35,174 @@ class RoutedCommand {
   String toString() => 'RoutedCommand($tool, $args, rule=$rule)';
 }
 
+/// A multi-step task the app can run itself, with no model.
+class RecipeCommand {
+  const RecipeCommand(this.kind, this.args);
+
+  /// For example 'whatsapp_send'.
+  final String kind;
+  final Map<String, String> args;
+
+  @override
+  String toString() => 'RecipeCommand($kind, $args)';
+}
+
 class CommandRouter {
   const CommandRouter._();
+
+  /// Longest delay a direct command may ask for.
+  static const int maxDelaySeconds = 30;
+
+  static const String _delayPart =
+      r'(?:\s+in\s+(\d{1,2})\s*(?:seconds?|secs?|s)?)?';
+
+  static int _delayOf(Match m, int group) {
+    final d = int.tryParse(m.group(group) ?? '') ?? 0;
+    return d > maxDelaySeconds ? maxDelaySeconds : d;
+  }
+
+  static String _clean(String raw) {
+    var t = raw.trim();
+    t = t.replaceAll(RegExp(r'[\u2018\u2019]'), "'");
+    t = t.replaceAll(RegExp(r'[\u201C\u201D]'), '"');
+    return t.replaceAll(RegExp(r'[.!]+$'), '').trim();
+  }
+
+  /// Screen-control commands the user types exactly, for example
+  /// "read screen in 5", "tap 3", "scroll down", "press home". They run the
+  /// tool straight away, with no model, so the phone-control layer can be
+  /// tested without any API.
+  static RoutedCommand? _direct(String raw) {
+    final t = _clean(raw);
+    if (t.isEmpty || t.length > 400) return null;
+    final lower = t.toLowerCase();
+
+    final read = RegExp(
+      r'^(?:read|show|check) (?:the |my )?(?:current )?screen' +
+          _delayPart +
+          r'$',
+    ).firstMatch(lower);
+    if (read != null) {
+      final delay = _delayOf(read, 1);
+      return RoutedCommand(
+        'read_screen',
+        {'allow_own_app': delay == 0},
+        'direct_read',
+        delaySeconds: delay,
+      );
+    }
+
+    final openRead = RegExp(
+      r'^(?:open|launch) (.+?) and (?:read|show)(?: the)?(?: screen)?$',
+    ).firstMatch(lower);
+    if (openRead != null) {
+      final name = openRead.group(1)!.trim();
+      if (name.isNotEmpty &&
+          name.split(' ').length <= 3 &&
+          !_notAnAppWords.contains(name)) {
+        return RoutedCommand('open_and_read', {'name': name}, 'direct_open_read');
+      }
+    }
+
+    final tap = RegExp(r'^tap(?: element)? (\d{1,3})' + _delayPart + r'$')
+        .firstMatch(lower);
+    if (tap != null) {
+      final n = int.parse(tap.group(1)!);
+      return RoutedCommand(
+        'tap_element',
+        {'element': n, 'intent': 'Tap element $n (you asked for this directly)'},
+        'direct_tap',
+        userDirect: true,
+        delaySeconds: _delayOf(tap, 2),
+      );
+    }
+
+    final scroll = RegExp(r'^scroll (up|down|left|right)' + _delayPart + r'$')
+        .firstMatch(lower);
+    if (scroll != null) {
+      return RoutedCommand(
+        'scroll_screen',
+        {'direction': scroll.group(1)!},
+        'direct_scroll',
+        delaySeconds: _delayOf(scroll, 2),
+      );
+    }
+
+    final press = RegExp(
+      r'^(?:press|go)(?: to)? (home|back|recents?|notifications?)' +
+          _delayPart +
+          r'$',
+    ).firstMatch(lower);
+    if (press != null) {
+      var button = press.group(1)!;
+      if (button == 'recent') button = 'recents';
+      if (button == 'notification') button = 'notifications';
+      return RoutedCommand(
+        'press_system_button',
+        {'button': button},
+        'direct_press',
+        delaySeconds: _delayOf(press, 2),
+      );
+    }
+
+    final type = RegExp(
+      r'^type (?:text )?"(.+)"(?:\s+into(?: element)?\s+(\d{1,3}))?' +
+          _delayPart +
+          r'$',
+      caseSensitive: false,
+    ).firstMatch(t);
+    if (type != null) {
+      final element = int.tryParse(type.group(2) ?? '');
+      return RoutedCommand(
+        'type_into_element',
+        {
+          'text': type.group(1)!,
+          if (element != null) 'element': element,
+          'intent': 'Type your text (you asked for this directly)',
+        },
+        'direct_type',
+        userDirect: true,
+        delaySeconds: _delayOf(type, 3),
+      );
+    }
+    return null;
+  }
+
+  /// Multi-step tasks the app runs itself. Needs a clear "WhatsApp" and a
+  /// clear separator between the name and the message.
+  static RecipeCommand? routeRecipe(String raw) {
+    final t = _clean(raw);
+    if (t.isEmpty || t.length > 600) return null;
+    final patterns = [
+      RegExp(
+        r'^(?:send|text|message)\s+(?:a\s+)?(?:whatsapp\s+)?(?:message\s+)?(?:to\s+)?(.+?)\s+on\s+whatsapp\s*(?:[:,\-]|saying|that says|that)\s*(.+)$',
+        caseSensitive: false,
+      ),
+      RegExp(
+        r'^(?:send|text|message)\s+(?:a\s+)?whatsapp\s+(?:message\s+)?to\s+(.+?)\s*(?:[:,]|saying|that says|that)\s*(.+)$',
+        caseSensitive: false,
+      ),
+      RegExp(
+        r'^whatsapp\s+(.+?)\s*(?:[:,]|saying)\s*(.+)$',
+        caseSensitive: false,
+      ),
+    ];
+    for (final pattern in patterns) {
+      final m = pattern.firstMatch(t);
+      if (m == null) continue;
+      final name = m.group(1)!.trim();
+      var message = m.group(2)!.trim();
+      if (message.length >= 2 &&
+          message.startsWith('"') &&
+          message.endsWith('"')) {
+        message = message.substring(1, message.length - 1).trim();
+      }
+      if (name.isEmpty || name.length > 40) return null;
+      if (message.isEmpty || message.length > 500) return null;
+      return RecipeCommand('whatsapp_send', {'name': name, 'message': message});
+    }
+    return null;
+  }
 
   /// Messages longer than this many words are never routed.
   static const int maxWords = 8;
@@ -63,6 +242,8 @@ class CommandRouter {
 
   /// Returns a [RoutedCommand] when [input] matches a rule exactly.
   static RoutedCommand? route(String input) {
+    final direct = _direct(input);
+    if (direct != null) return direct;
     final text = _normalize(input);
     if (text.isEmpty) return null;
     if (text.split(' ').length > maxWords) return null;
