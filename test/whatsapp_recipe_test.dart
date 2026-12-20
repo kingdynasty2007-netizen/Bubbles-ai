@@ -25,14 +25,12 @@ class _Fake {
     this.contacts = 'John Doe - 0803 123 4567',
     List<String>? reads,
     this.tap = 'Tapped element 3 ("Send"). Android accepted the tap.',
-    this.open = 'Opened https://wa.me/x.',
     this.allow = true,
   }) : reads = reads ?? [_chatScreen(), _afterSend];
 
   final String contacts;
   final List<String> reads;
   final String tap;
-  final String open;
   final bool allow;
   final calls = <String>[];
   final args = <String, Map<String, dynamic>>{};
@@ -46,7 +44,7 @@ class _Fake {
       case 'find_contact':
         return contacts;
       case 'open_url':
-        return open;
+        return 'Opened https://wa.me/x.';
       case 'read_screen':
         final i = _readIndex < reads.length ? _readIndex : reads.length - 1;
         _readIndex++;

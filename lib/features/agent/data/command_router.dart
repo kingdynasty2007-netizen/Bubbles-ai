@@ -157,7 +157,7 @@ class CommandRouter {
         'type_into_element',
         {
           'text': type.group(1)!,
-          if (element != null) 'element': element,
+          'element': ?element,
           'intent': 'Type your text (you asked for this directly)',
         },
         'direct_type',
